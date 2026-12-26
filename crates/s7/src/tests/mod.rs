@@ -1,6 +1,7 @@
 //! Tests of the crate: codec, fake CPU server, extensions, features and the
 //! endpoint core.
 
+mod alarms_test;
 mod cyclic_test;
 mod endpoint_test;
 mod ext_test;

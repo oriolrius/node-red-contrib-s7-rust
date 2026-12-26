@@ -13,7 +13,13 @@ All notable changes to this project are documented here. The format follows
   one more connection. When the CPU does not have the service (S7-1200/1500) or has no free cyclic
   job, the node reads cyclically and logs a warning. Before, this mode always read cyclically with
   S7comm.
-- Rust crate `s7`: module `cyclic` (`Cyclic`).
+- `s7 alarms` with an S7-300/400 (S7comm): the messages of `ALARM_S`, `ALARM_SQ`, `ALARM_D` and
+  `ALARM_DQ`, and of `ALARM_8` and `NOTIFY` (S7-400), with the active alarms at start and the
+  acknowledgement (`msg.ack`). `s7 info`: actions `alarms` and `acknowledge` with S7comm. All alarm
+  nodes of an endpoint share one more connection. Tested with an S7-300 in S7-PLCSIM V5.4; `ALARM_8`
+  and `NOTIFY` are not tested with a CPU. Before, the node gave the error "alarms need S7CommPlus".
+- Rust crate `s7`: modules `cyclic` (`Cyclic`) and `alarms` (`Alarms`,
+  `Conn::active_alarms`).
 
 ## [1.4.2] - 2026-12-26
 

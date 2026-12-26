@@ -1,7 +1,7 @@
 //! One PLC connection behind a protocol-neutral interface, and the classic
 //! S7comm implementation (crate `s7`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -9,7 +9,10 @@ use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use serde_json::{json, Value as J};
 
 use s7::textfmt::{fmt_rfc3339_ms, fmt_rfc3339_offset, parse_rfc3339_strict};
-use s7::{parse_block_type, szl_name, Cyclic, Endpoint, EndpointConfig, SignedDuration, State, Time, Val, Zone};
+use s7::{
+    parse_block_type, szl_name, Alarm, AlarmEvent, AlarmId, AlarmState, Alarms, Cyclic, Endpoint, EndpointConfig, SignedDuration, State,
+    Time, Val, Zone,
+};
 
 use crate::{LogFn, OpenParams, OpenResult, StatusFn};
 
@@ -38,9 +41,9 @@ pub enum Push {
     Down,
 }
 
-/// One poll of a PLC alarm subscription (S7CommPlus).
+/// One poll of a PLC alarm subscription (S7CommPlus, or an S7-300/400).
 pub enum AlarmPush {
-    /// Alarm events (JSON objects, see `plus::alarm_json`). `true`: a
+    /// Alarm events (JSON objects, see `plus::alarm_json` and `alarm_json`). `true`: a
     /// snapshot of a new subscription (the active alarms, maybe none): the
     /// receiver forgets the alarms it knew.
     Alarms(Vec<J>, bool),
@@ -82,7 +85,7 @@ pub trait Device: Send + Sync {
     /// `cfg.initial`, returns the active alarms first. `cfg.layout`: "auto",
     /// "tia" or "reference". Err = not available.
     fn alarm_poll(&self, _key: &str, _cfg: &J, _wait: Duration) -> Result<AlarmPush, String> {
-        Err("alarms need S7CommPlus".into())
+        Err("no alarms with this protocol".into())
     }
     /// Deletes the PLC alarm subscription `key` (if any).
     fn alarm_close(&self, _key: &str) {}
@@ -120,7 +123,113 @@ pub struct S7Dev {
     ep: Arc<Endpoint>,
     last_try: Mutex<Option<Instant>>,
     cyclic: Mutex<CyclicState>,
+    alarms: Mutex<AlarmConn>,
     log: Option<LogFn>,
+}
+
+/// The alarms (S7-300/400) of the `s7 alarms` nodes: one more connection for
+/// all of them.
+#[derive(Default)]
+struct AlarmConn {
+    conn: Option<Alarms>,
+    /// By subscription key.
+    subs: HashMap<String, AlarmSub>,
+    retry_at: Option<Instant>,
+    /// The log has the reason why there is no connection.
+    told: bool,
+}
+
+#[derive(Default)]
+struct AlarmSub {
+    /// It got the snapshot of this connection.
+    started: bool,
+    queue: VecDeque<J>,
+}
+
+impl AlarmSub {
+    /// An event for a subscription that has its snapshot. After a mode change
+    /// it needs a new one, which has the alarms that come later.
+    fn add(&mut self, e: &AlarmEvent) {
+        match e {
+            AlarmEvent::Alarm(a) => self.push(|| alarm_json(a)),
+            AlarmEvent::Mode(_) | AlarmEvent::Unknown(_) => self.started = false,
+        }
+    }
+
+    /// The only way into the queue, so its limit is always valid.
+    fn push(&mut self, event: impl FnOnce() -> J) {
+        if !self.started {
+            return;
+        }
+        if self.queue.len() >= ALARM_QUEUE {
+            // nobody reads them (Node-RED is blocked): start again with the list
+            self.queue.clear();
+            self.started = false;
+            return;
+        }
+        self.queue.push_back(event());
+    }
+}
+
+impl AlarmConn {
+    /// Gives the events to the subscriptions that have their snapshot. After
+    /// a change of the operating mode all of them need a new one.
+    fn share(&mut self, events: Vec<AlarmEvent>, log: impl Fn(String)) {
+        for e in events {
+            if let AlarmEvent::Unknown(why) = &e {
+                log(format!("{why}; reading the active alarms again"));
+            }
+            self.subs.values_mut().for_each(|s| s.add(&e));
+        }
+    }
+
+    fn lost(&mut self) {
+        self.conn = None;
+        self.retry_at = Some(Instant::now() + ALARM_RETRY);
+        // the events that came before stay in the queues
+        self.subs.values_mut().for_each(|s| s.started = false);
+    }
+}
+
+/// Events that wait for one subscription.
+const ALARM_QUEUE: usize = 100_000;
+/// Pause before the alarm connection opens again.
+const ALARM_RETRY: Duration = Duration::from_secs(2);
+
+/// An alarm as JSON, the same names as `plus::alarm_json`.
+fn alarm_json(a: &Alarm) -> J {
+    let edge = |e: &Option<s7::AlarmEdge>| e.as_ref().map(|e| json!({"time": e.time.as_ref().map(fmt_rfc3339_ms), "values": e.values}));
+    let state = match a.state {
+        AlarmState::Coming => "coming",
+        AlarmState::Going => "going",
+        AlarmState::Acknowledged => "acknowledged",
+    };
+    let mut j = json!({"id": a.id.to_string(), "kind": a.kind.name(), "state": state, "acknowledged": a.acked});
+    if a.state == AlarmState::Acknowledged {
+        j["ackResult"] = json!(0);
+        j["ackTime"] = json!(a.ack_time.as_ref().map(fmt_rfc3339_ms));
+    } else {
+        j["coming"] = json!(edge(&a.coming));
+        j["going"] = json!(edge(&a.going));
+    }
+    j
+}
+
+/// Alarm ids from `ids`: strings of alarm messages, or numbers.
+fn alarm_ids(v: Option<&J>) -> Result<Vec<AlarmId>, String> {
+    let one = |x: &J| match x {
+        J::String(s) => s.parse::<AlarmId>().map_err(|e| e.to_string()),
+        J::Number(n) => match n.as_u64().and_then(|n| u32::try_from(n).ok()) {
+            Some(ev_id) => Ok(AlarmId { ev_id, signal: 0 }),
+            None => Err(format!("alarm id {n}: not a 32-bit number")),
+        },
+        o => Err(format!("alarm id {o}: use a \"0x…\" string")),
+    };
+    match v {
+        Some(J::Array(a)) => a.iter().map(one).collect(),
+        Some(x) => Ok(vec![one(x)?]),
+        None => Ok(Vec::new()),
+    }
 }
 
 /// Cyclic data (S7-300/400) of the `s7 watch` nodes in push mode: one more
@@ -199,7 +308,7 @@ impl S7Dev {
             slot: Some(info.slot as u32),
             link: Some(info.link as u32),
         };
-        let dev = S7Dev { ep: Arc::new(ep), last_try: Mutex::new(None), cyclic: Mutex::default(), log };
+        let dev = S7Dev { ep: Arc::new(ep), last_try: Mutex::new(None), cyclic: Mutex::default(), alarms: Mutex::default(), log };
         Ok((Arc::new(dev), res))
     }
 
@@ -217,6 +326,21 @@ impl S7Dev {
         // not from the read error: a list without a valid tag sends no request
         sub.told = self.ep.client.status().0 != State::Connected;
         Push::Values(out.into_iter().enumerate().collect(), None)
+    }
+
+    /// Acknowledges alarms on the alarm connection, or on a new one when no
+    /// `s7 alarms` node has it. Not repeated after an error.
+    fn acknowledge(&self, st: &mut AlarmConn, ids: &[AlarmId]) -> Result<Vec<u8>, String> {
+        let Some(c) = st.conn.as_mut() else {
+            return Alarms::open(&self.ep.client).and_then(|mut c| c.acknowledge(ids)).map_err(|e| e.to_string());
+        };
+        let r = c.acknowledge(ids);
+        let events = c.take();
+        st.share(events, |m| emit_log(&self.log, &self.ep.id, "warn", m));
+        if r.as_ref().is_err_and(|e| e.retryable()) {
+            st.lost();
+        }
+        r.map_err(|e| e.to_string())
     }
 
     /// `run` for a request that changes the PLC: not repeated after it was sent.
@@ -364,6 +488,74 @@ impl Device for S7Dev {
         }
     }
 
+    fn alarm_poll(&self, key: &str, cfg: &J, wait: Duration) -> Result<AlarmPush, String> {
+        let mut guard = self.alarms.lock().unwrap();
+        let st = &mut *guard;
+        let sub = st.subs.entry(key.to_string()).or_default();
+        // first the events that came before a mode change or a lost connection
+        if !sub.queue.is_empty() {
+            return Ok(AlarmPush::Alarms(sub.queue.drain(..).collect(), false));
+        }
+        if st.conn.is_none() {
+            if self.ep.client.status().0 != State::Connected || st.retry_at.is_some_and(|t| Instant::now() < t) {
+                return Ok(AlarmPush::Down);
+            }
+            match Alarms::open(&self.ep.client) {
+                Ok(c) => {
+                    st.conn = Some(c);
+                    st.told = false;
+                }
+                Err(e) => {
+                    if !st.told {
+                        emit_log(&self.log, &self.ep.id, "warn", format!("alarm subscription refused: {e}"));
+                    }
+                    st.told = true;
+                    st.lost();
+                    return if e.retryable() { Ok(AlarmPush::Down) } else { Err(e.to_string()) };
+                }
+            }
+        }
+        let conn = st.conn.as_mut().expect("alarm connection");
+        let r = if st.subs[key].started {
+            conn.next(wait.min(CYCLIC_WAIT)).map(|ev| (ev, None))
+        } else {
+            // the other subscriptions get all events, this one only those after the list
+            conn.active().map(|l| (conn.take(), Some(l)))
+        };
+        let (events, list) = match r {
+            Ok(x) => x,
+            Err(e) => {
+                let events = conn.take();
+                st.share(events, |_| {});
+                emit_log(&self.log, &self.ep.id, "warn", format!("alarms lost: {e}; subscribing again"));
+                st.lost();
+                return Ok(AlarmPush::Down);
+            }
+        };
+        st.share(events, |m| emit_log(&self.log, &self.ep.id, "warn", m));
+        let sub = st.subs.get_mut(key).expect("alarm subscription");
+        if let Some((list, later)) = list {
+            sub.started = true;
+            later.iter().for_each(|e| sub.add(e));
+            let initial = cfg.get("initial").and_then(|v| v.as_bool()).unwrap_or(true);
+            let l = list.iter().filter(|_| initial).map(|a| {
+                let mut j = alarm_json(a);
+                j["initial"] = J::Bool(true);
+                j
+            });
+            return Ok(AlarmPush::Alarms(l.collect(), true));
+        }
+        Ok(if sub.queue.is_empty() { AlarmPush::Idle } else { AlarmPush::Alarms(sub.queue.drain(..).collect(), false) })
+    }
+
+    fn alarm_close(&self, key: &str) {
+        let mut st = self.alarms.lock().unwrap();
+        st.subs.remove(key);
+        if st.subs.is_empty() {
+            *st = AlarmConn::default(); // closing the connection ends the message service
+        }
+    }
+
     fn check_tag(&self, tag: &str) -> Option<String> {
         self.ep.tag(tag).err().map(|e| e.to_string())
     }
@@ -384,7 +576,7 @@ impl Device for S7Dev {
 
     /// Actions: status, identify, cpuState, szl {id, index}, szlList, clock,
     /// setClock {time?}, syncClock {thresholdMs}, blocks, listBlocks {type},
-    /// blockInfo {type, number}. STOP/START and block upload are not exposed.
+    /// blockInfo {type, number}, alarms, acknowledge {ids, all}. STOP/START and block upload are not exposed.
     fn call(&self, action: &str, a: &J) -> Result<J, String> {
         Ok(match action {
             "status" => {
@@ -469,7 +661,37 @@ impl Device for S7Dev {
                     "checksum": b.checksum, "codeDate": fmt_rfc3339_offset(&b.code_date), "interfaceDate": fmt_rfc3339_offset(&b.interface_date),
                 })
             }
-            x => return Err(format!("unknown action {x:?} for s7 (status, identify, cpuState, szl, szlList, clock, setClock, syncClock, blocks, listBlocks, blockInfo)")),
+            "alarms" => {
+                let l = self.run(|cn| cn.active_alarms())?;
+                J::Array(l.iter().map(alarm_json).collect())
+            }
+            "acknowledge" => {
+                let mut ids = alarm_ids(a.get("ids"))?;
+                if a.get("all").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    let l = self.run(|cn| cn.active_alarms())?;
+                    ids.extend(l.iter().filter(|x| !x.acked).map(|x| x.id));
+                }
+                ids.sort_unstable();
+                ids.dedup();
+                let mut guard = self.alarms.lock().unwrap();
+                let codes = if ids.is_empty() { Vec::new() } else { self.acknowledge(&mut guard, &ids)? };
+                // the CPU sends a message for each acknowledged alarm, not for a refused one
+                let failed: Vec<J> = ids
+                    .iter()
+                    .zip(&codes)
+                    .filter(|(_, c)| **c != 0xFF)
+                    .map(|(i, c)| json!({"id": i.to_string(), "state": "ackFailed", "ackResult": c}))
+                    .collect();
+                for s in guard.subs.values_mut() {
+                    failed.iter().for_each(|f| s.push(|| f.clone()));
+                }
+                json!({"sent": ids.iter().map(|i| i.to_string()).collect::<Vec<_>>(), "failed": failed})
+            }
+            x => {
+                return Err(format!(
+                    "unknown action {x:?} for s7 (status, identify, cpuState, szl, szlList, clock, setClock, syncClock, blocks, listBlocks, blockInfo, alarms, acknowledge)"
+                ))
+            }
         })
     }
 
@@ -479,6 +701,7 @@ impl Device for S7Dev {
 
     fn shutdown(&self) {
         *self.cyclic.lock().unwrap() = CyclicState::default();
+        *self.alarms.lock().unwrap() = AlarmConn::default();
         self.ep.close();
     }
 }
@@ -493,4 +716,22 @@ fn parse_clock_arg(s: &str) -> Result<Time, String> {
 pub fn rfc3339_now() -> String {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     s7plus::DateTime::from_unix_nanos(d.as_nanos() as i64).rfc3339_nano()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // review of #55: every event counts for the limit, also a refused acknowledgement
+    #[test]
+    fn alarm_queue_limit() {
+        let mut s = AlarmSub::default();
+        s.push(|| J::Null);
+        assert!(s.queue.is_empty()); // no list yet
+        s.started = true;
+        (0..ALARM_QUEUE).for_each(|_| s.push(|| J::Null));
+        assert_eq!((s.queue.len(), s.started), (ALARM_QUEUE, true));
+        s.push(|| J::Null);
+        assert_eq!((s.queue.len(), s.started), (0, false));
+    }
 }

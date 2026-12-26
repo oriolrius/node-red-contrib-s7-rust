@@ -26,6 +26,8 @@
     <li><code>szlList</code>, <code>szl {id, index}</code>: system status lists (raw data in hex)</li>
     <li><code>clock</code>, <code>setClock {time?}</code>, <code>syncClock {thresholdMs}</code>: PLC clock</li>
     <li><code>blocks</code>, <code>listBlocks {type}</code>, <code>blockInfo {type, number}</code></li>
+    <li><code>alarms</code>: active alarms (S7-300/400); <code>acknowledge {ids, all}</code>: as with
+      S7CommPlus (<b>writes to the PLC</b>), also returns <code>failed</code></li>
   </ul>
   <h4>S7CommPlus</h4>
   <ul>

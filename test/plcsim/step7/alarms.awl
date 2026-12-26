@@ -1,0 +1,63 @@
+ORGANIZATION_BLOCK OB 35
+TITLE = s7rs alarm test
+VERSION : 0.1
+VAR_TEMP
+  info : ARRAY [1 .. 20 ] OF BYTE ;
+  ret : INT ;
+  i : INT ;
+  sig : BOOL ;
+  ev : DWORD ;
+  a : DINT ;
+END_VAR
+BEGIN
+NETWORK
+TITLE = alarms on M 300.0 to M 300.3
+      L MW 320;
+      + 1;
+      T MW 320;
+      CALL SFC 17 (
+           SIG      := M 300.0,
+           ID       := W#16#EEEE,
+           EV_ID    := DW#16#60000001,
+           SD       := P#M 310.0 BYTE 4,
+           RET_VAL  := MW 302);
+      CALL SFC 18 (
+           SIG      := M 300.1,
+           ID       := W#16#EEEE,
+           EV_ID    := DW#16#60000002,
+           SD       := P#M 310.0 BYTE 12,
+           RET_VAL  := MW 304);
+      CALL SFC 107 (
+           SIG      := M 300.2,
+           ID       := W#16#EEEE,
+           EV_ID    := DW#16#60000003,
+           CMP_ID   := DW#16#1,
+           SD       := P#M 310.0 BYTE 2,
+           RET_VAL  := MW 306);
+      CALL SFC 108 (
+           SIG      := M 300.3,
+           ID       := W#16#EEEE,
+           EV_ID    := DW#16#60000004,
+           CMP_ID   := DW#16#1,
+           SD       := P#M 310.0 BYTE 1,
+           RET_VAL  := MW 308);
+NETWORK
+TITLE = 60 alarms ALARM_SQ 16#60000100.. on M 300.4
+      A     M    300.4;
+      =     #sig;
+      L     60;
+m1:   T     #i;
+      L     L#1610612992;
+      L     #i;
+      ITD   ;
+      +D    ;
+      T     #ev;
+      CALL SFC 17 (
+           SIG      := #sig,
+           ID       := W#16#EEEE,
+           EV_ID    := #ev,
+           SD       := P#M 310.0 BYTE 4,
+           RET_VAL  := MW 304);
+      L     #i;
+      LOOP  m1;
+END_ORGANIZATION_BLOCK

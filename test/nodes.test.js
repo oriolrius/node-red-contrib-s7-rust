@@ -333,6 +333,81 @@ test('S7comm: watch reads cyclically when the CPU has no free cyclic job', async
   await until(() => a.at(-1).payload === 3 && b.at(-1).payload === 4);
 });
 
+test('S7comm: s7 alarms (S7-300 fake)', async () => {
+  const addr = fakes.startFakeS7(240);
+  const [host, port] = addr.split(':');
+  fakes.fakeS7Alarms(addr, true);
+  fakes.fakeS7RaiseAlarm(addr, 0x60000001, true, true, [1, 2]);
+  await load({ host, port, cpu: '300' }, [
+    { id: 'al', type: 's7rs-alarms' },
+    { id: 'no', type: 's7rs-alarms', initial: false },
+    { id: 'i', type: 's7rs-info', action: 'alarms' },
+  ]);
+  const [got, no] = [collect('al'), collect('no')];
+  const has = (list, topic, state) => list.find((m) => m.topic === topic && m.state === state);
+  const [A, B] = ['0x60000001', '0x60000002'];
+  await until(() => got.length === 1);
+  assert.deepEqual([got[0].topic, got[0].state, got[0].initial, got[0].payload.acknowledged], [A, 'coming', true, false]);
+  assert.deepEqual(got[0].payload.coming.values, [[1, 2]]);
+  await until(() => fakes.fakeS7AlarmConnections(addr) === 1); // both nodes share it
+  await sleep(100);
+  fakes.fakeS7RaiseAlarm(addr, 0x60000002, true, false, []);
+  await until(() => has(got, B, 'coming') && has(no, B, 'coming'));
+  assert.equal(no.length, 1);
+  assert.deepEqual((await ask('i', {})).payload.map((a) => a.id), [A, B]);
+  // acknowledge: one done, one that the PLC does not know
+  helper.getNode('al').receive({ ack: [A, '0x00000099'] });
+  await until(() => has(got, A, 'acknowledged') && has(got, '0x00000099', 'ackFailed'));
+  assert.equal(has(got, '0x00000099', 'ackFailed').payload.ackResult, 0x0a);
+  fakes.fakeS7RaiseAlarm(addr, 0x60000001, false, true, []);
+  await until(() => has(got, A, 'going') && has(no, A, 'going'));
+  // the CPU restarts: the alarms are gone, without a message for each one
+  let status;
+  const node = helper.getNode('al');
+  const orig = node.status.bind(node);
+  node.status = (s) => {
+    status = s.text;
+    return orig(s);
+  };
+  fakes.fakeS7Restart(addr);
+  await until(() => status === '0 active');
+  // a lost connection: subscribed again, with the active alarms
+  fakes.fakeS7RaiseAlarm(addr, 0x60000003, true, false, []);
+  await until(() => has(got, '0x60000003', 'coming'));
+  const before = got.length;
+  fakes.fakeS7DropConnections(addr);
+  await until(() => got.length > before, 10000);
+  assert.deepEqual([got[before].topic, got[before].initial], ['0x60000003', true]);
+  assert.ok(fakes.fakeS7Counters(addr)[2] < 10, 'no reconnect storm');
+  await helper.unload();
+  await until(() => fakes.fakeS7AlarmConnections(addr) === 0);
+});
+
+// review of #55: an alarm that comes while a second node reads the list, also when
+// the CPU restarts just after it: one message for each node, then the new list
+test('S7comm: s7 alarms keeps an alarm before a restart', async () => {
+  for (const restart of [false, true]) {
+    const addr = fakes.startFakeS7(240);
+    const [host, port] = addr.split(':');
+    fakes.fakeS7Alarms(addr, true);
+    const ep = await load({ host, port, cpu: '300' }, []);
+    const got = { a: [], b: [] };
+    ep.bridge.on('alarms', (ev) => got[ev.sub].push(ev.snapshot ? 'list' : ev.alarms.map((x) => `${x.id} ${x.state}`).join()));
+    await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'a' });
+    await until(() => got.a.length === 1);
+    fakes.fakeS7AlarmBetweenLists(addr, 0x60000001, restart);
+    await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'b' });
+    await sleep(500);
+    const want = ['list', '0x60000001 coming', ...(restart ? ['list'] : [])];
+    // the three mode messages of a restart can give more than one list
+    const once = (l) => l.filter((x, i) => x !== l[i - 1]);
+    assert.deepEqual([once(got.a), once(got.b)], [want, want]);
+    await ep.bridge.unsubscribe('a');
+    await ep.bridge.unsubscribe('b');
+    await helper.unload();
+  }
+});
+
 test('S7CommPlus: s7 alarms (FW V4 fake)', async () => {
   const addr = fakes.startFakeS7Plus(false, true);
   const [host, port] = addr.split(':');
