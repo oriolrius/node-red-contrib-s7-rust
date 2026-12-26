@@ -53,6 +53,8 @@ const NAME: &[u8; 8] = b"s7rsnode";
 
 /// Alarms, and an operating mode change, that nobody read: more are an error.
 const MAX_QUEUE: usize = 10_000;
+/// Messages that one `next` reads.
+const MAX_FRAMES: usize = 200;
 /// Without a message for this time, a small request checks the connection.
 const KEEPALIVE: Duration = Duration::from_secs(10);
 /// Bounds a long alarm list (a CPU that never sets "last data unit").
@@ -258,7 +260,9 @@ fn parse_indication(p: &[u8], ack: bool) -> Result<(Option<Time>, Vec<Indication
 /// <len BE>, then per alarm <len> 00 00 <type> <id BE> 00 <signals> <ack
 /// going> <ack coming>, for the ALARM_S family + <time coming> <value>
 /// <time going> <value>. `len` counts from the second byte after it.
-fn parse_list(p: &[u8]) -> Result<Vec<Alarm>> {
+/// `kind` is the family of the request: another type is an error (its signals
+/// would become acknowledgements of alarms that do not exist).
+fn parse_list(p: &[u8], kind: AlarmKind) -> Result<Vec<Row>> {
     let h = p.get(..6).ok_or_else(short)?;
     match h[2] {
         0xFF => {}
@@ -274,13 +278,17 @@ fn parse_list(p: &[u8]) -> Result<Vec<Alarm>> {
     let mut out = Vec::new();
     while let Some(&n) = d.first().filter(|&&n| n > 0) {
         let n = n as usize + 2;
-        // the last alarm has no fill byte
+        if n > d.len() + 1 {
+            return Err(short()); // only the fill byte of the last alarm can be missing
+        }
         let a = &d[..n.min(d.len())];
         d = &d[a.len()..];
         let h = a.get(..12).ok_or_else(short)?;
-        let kind = if h[3] == 0x04 { AlarmKind::S } else { AlarmKind::Eight };
+        if h[3] != list_type(kind) {
+            return Err(io(format!("alarm list: unexpected type 0x{:02x}", h[3])));
+        }
         let ev_id = u32::from_be_bytes([h[4], h[5], h[6], h[7]]);
-        let (on, ack_going, ack_coming) = (h[9], h[10], h[11]);
+        let known = Known { kind, on: h[9], ack_going: h[10], ack_coming: h[11] };
         let (mut coming, mut going) = (None, None);
         if kind == AlarmKind::S {
             let mut rest = &a[12..];
@@ -291,30 +299,58 @@ fn parse_list(p: &[u8]) -> Result<Vec<Alarm>> {
                 *edge = t.map(|t| AlarmEdge { time: Some(t), values: v });
             }
         }
-        for signal in signals(kind, 0xFF) {
-            let id = AlarmId { ev_id, signal };
-            let b = id.bits();
-            // the CPU can keep alarms that went and are acknowledged: not active
-            if (on | !(ack_going & ack_coming)) & b == 0 {
-                continue;
-            }
-            out.push(Alarm {
-                id,
-                kind,
-                state: if on & b != 0 { AlarmState::Coming } else { AlarmState::Going },
-                acked: ack_going & ack_coming & b != 0,
-                coming: coming.clone(),
-                going: going.clone(),
-                ack_time: None,
-            });
-        }
+        out.push(Row { ev_id, known, coming, going });
     }
     Ok(out)
 }
 
+/// One entry of the alarm list.
+#[derive(Debug, Clone, PartialEq)]
+struct Row {
+    ev_id: u32,
+    known: Known,
+    coming: Option<AlarmEdge>,
+    going: Option<AlarmEdge>,
+}
+
+/// The active alarms of the list, one per signal.
+fn active_of(rows: &[Row]) -> Vec<Alarm> {
+    let mut out = Vec::new();
+    for r in rows {
+        let k = r.known;
+        let acked = k.ack_going & k.ack_coming;
+        for signal in signals(k.kind, 0xFF) {
+            let id = AlarmId { ev_id: r.ev_id, signal };
+            let b = id.bits();
+            // the CPU can keep alarms that went and are acknowledged: not active
+            if (k.on | !acked) & b == 0 {
+                continue;
+            }
+            out.push(Alarm {
+                id,
+                kind: k.kind,
+                state: if k.on & b != 0 { AlarmState::Coming } else { AlarmState::Going },
+                acked: acked & b != 0,
+                coming: r.coming.clone(),
+                going: r.going.clone(),
+                ack_time: None,
+            });
+        }
+    }
+    out
+}
+
+/// The type of a family in the list request and in the list.
+fn list_type(kind: AlarmKind) -> u8 {
+    if kind == AlarmKind::S {
+        0x04
+    } else {
+        0x02
+    }
+}
+
 fn query_payload(kind: AlarmKind) -> [u8; 12] {
-    let t = if kind == AlarmKind::S { 4 } else { 2 };
-    [0x00, 0x01, 0x12, 0x08, 0x1A, 0x00, 0x01, 0x34, 0x00, 0x00, 0x00, t]
+    [0x00, 0x01, 0x12, 0x08, 0x1A, 0x00, 0x01, 0x34, 0x00, 0x00, 0x00, list_type(kind)]
 }
 
 /// Parser entry for the fuzz crate.
@@ -322,26 +358,28 @@ fn query_payload(kind: AlarmKind) -> [u8; 12] {
 pub(crate) fn fuzz(b: &[u8]) {
     let _ = parse_indication(b, false);
     let _ = parse_indication(b, true);
-    let _ = parse_list(b);
+    for kind in [AlarmKind::S, AlarmKind::Eight] {
+        let _ = parse_list(b, kind).map(|l| active_of(&l));
+    }
 }
 
 impl Conn {
     /// The active alarms, and the alarms that went but wait for
     /// acknowledgement.
     pub fn active_alarms(&mut self) -> Result<Vec<Alarm>> {
-        let mut out = parse_list(&self.userdata(GROUP_CPU, SUB_QUERY, Some(&query_payload(AlarmKind::S)))?.concat())?;
+        let mut rows = parse_list(&self.userdata(GROUP_CPU, SUB_QUERY, Some(&query_payload(AlarmKind::S)))?.concat(), AlarmKind::S)?;
         match self.userdata(GROUP_CPU, SUB_QUERY, Some(&query_payload(AlarmKind::Eight))) {
-            Ok(p) => out.extend(parse_list(&p.concat())?),
+            Ok(p) => rows.extend(parse_list(&p.concat(), AlarmKind::Eight)?),
             Err(e) if e.is_device_error() => {} // a CPU without ALARM_8
             Err(e) => return Err(e),
         }
-        Ok(out)
+        Ok(active_of(&rows))
     }
 }
 
 /// What the subscription knows of an alarm: signals on, acknowledged going
 /// and coming events.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Known {
     kind: AlarmKind,
     on: u8,
@@ -355,6 +393,10 @@ pub struct Alarms {
     known: HashMap<u32, Known>,
     queue: VecDeque<AlarmEvent>,
     last_rx: Instant,
+    /// Length of the queue when the first data unit of the last answer came.
+    mark: usize,
+    /// The messages after `mark` (None = acknowledgement).
+    after: Vec<(Option<AlarmKind>, Indication)>,
 }
 
 impl Alarms {
@@ -362,7 +404,7 @@ impl Alarms {
     /// service. A CPU without it gives a device error.
     pub fn open(c: &Client) -> Result<Alarms> {
         let conn = c.dial_extra().map_err(|e| e.context("connection for alarms"))?;
-        let mut a = Alarms { conn, known: HashMap::new(), queue: VecDeque::new(), last_rx: Instant::now() };
+        let mut a = Alarms { conn, known: HashMap::new(), queue: VecDeque::new(), last_rx: Instant::now(), mark: 0, after: Vec::new() };
         let start = |a: &mut Alarms, typ: u8| {
             let mut p = vec![EVENTS, 0x00];
             p.extend_from_slice(NAME);
@@ -378,27 +420,40 @@ impl Alarms {
         Ok(a)
     }
 
-    /// The active alarms now. The events that came before the answer are in
-    /// the queue of `next`.
-    pub fn active(&mut self) -> Result<Vec<Alarm>> {
-        let mut out = parse_list(&self.request(SUB_QUERY, &query_payload(AlarmKind::S))?)?;
-        match self.request(SUB_QUERY, &query_payload(AlarmKind::Eight)) {
-            Ok(p) => out.extend(parse_list(&p)?),
-            Err(e) if e.is_device_error() => {}
+    /// The active alarms now, and the events that came after the CPU made the
+    /// list (a receiver that starts with the list needs them). `take` and
+    /// `next` return these events too, with the ones before the list.
+    pub fn active(&mut self) -> Result<(Vec<Alarm>, Vec<AlarmEvent>)> {
+        let mut rows = self.list(AlarmKind::S)?;
+        let from = self.mark;
+        let mut from8 = from;
+        match self.list(AlarmKind::Eight) {
+            Ok(l) => {
+                rows.extend(l);
+                from8 = self.mark;
+            }
+            Err(e) if e.is_device_error() => {} // a CPU without ALARM_8
             Err(e) => return Err(e),
         }
-        self.known.clear();
-        for a in &out {
-            let b = a.id.bits();
-            let k = self.known.entry(a.id.ev_id).or_insert(Known { kind: a.kind, on: 0, ack_going: 0xFF, ack_coming: 0xFF });
-            if a.state == AlarmState::Coming {
-                k.on |= b;
-            }
-            if !a.acked {
-                k.ack_coming &= !b;
+        let is8 = |e: &AlarmEvent| matches!(e, AlarmEvent::Alarm(a) if a.kind == AlarmKind::Eight);
+        let later = self.queue.iter().enumerate().skip(from).filter(|(n, e)| *n >= from8 || !is8(e));
+        Ok((active_of(&rows), later.map(|(_, e)| e.clone()).collect()))
+    }
+
+    /// The list of one family. `known` takes it, then the messages that came
+    /// after it.
+    fn list(&mut self, kind: AlarmKind) -> Result<Vec<Row>> {
+        let rows = parse_list(&self.request(SUB_QUERY, &query_payload(kind))?, kind)?;
+        self.known.retain(|_, k| k.kind != kind);
+        for r in &rows {
+            self.remember(r.ev_id, r.known);
+        }
+        for (k, i) in std::mem::take(&mut self.after) {
+            if k.is_none_or(|k| k == kind) {
+                self.update(k, &i);
             }
         }
-        Ok(out)
+        Ok(rows)
     }
 
     /// Acknowledges alarms (a write to the CPU). The result has the return
@@ -425,6 +480,7 @@ impl Alarms {
         }
         Ok(out)
     }
+
     /// The events that nobody read yet.
     pub fn take(&mut self) -> Vec<AlarmEvent> {
         self.queue.drain(..).collect()
@@ -434,13 +490,13 @@ impl Alarms {
     /// connection is dead.
     pub fn next(&mut self, wait: Duration) -> Result<Vec<AlarmEvent>> {
         let mut left = if self.queue.is_empty() { wait } else { Duration::ZERO };
-        while let Some(f) = self.conn.recv_s7(left)? {
+        // a limit for messages that give no event too: the caller has other work
+        for _ in 0..MAX_FRAMES {
+            let Some(f) = self.conn.recv_s7(left)? else { break };
             self.route(&f)?;
             left = Duration::ZERO;
-            if self.queue.len() >= MAX_QUEUE / 2 {
-                break;
-            }
         }
+        self.after.clear();
         if self.last_rx.elapsed() > KEEPALIVE {
             // SZL 0x0424 (operating mode): any answer shows that the CPU is there
             match self.request(SUB_SZL, &[0x04, 0x24, 0x00, 0x00]) {
@@ -472,6 +528,10 @@ impl Alarms {
                     }
                 }
             };
+            if out.is_empty() {
+                self.mark = self.queue.len();
+                self.after.clear();
+            }
             let u = parse_userdata(&rep)?;
             if u.ret != 0xFF {
                 return Err(Error::Item(u.ret));
@@ -516,9 +576,11 @@ impl Alarms {
         };
         for i in l {
             match kind {
-                Some(k) => self.alarm(k, t, i)?,
-                None => self.acked(t, i)?,
+                Some(k) => self.alarm(k, t, &i)?,
+                None => self.acked(t, &i)?,
             }
+            self.update(kind, &i);
+            self.after.push((kind, i));
         }
         Ok(None)
     }
@@ -532,7 +594,7 @@ impl Alarms {
     }
 
     /// An alarm message: one event per signal that changed.
-    fn alarm(&mut self, kind: AlarmKind, t: Option<Time>, i: Indication) -> Result<()> {
+    fn alarm(&mut self, kind: AlarmKind, t: Option<Time>, i: &Indication) -> Result<()> {
         let old = self.known.get(&i.ev_id).map_or(0, |k| k.on);
         for signal in signals(kind, old ^ i.on) {
             let id = AlarmId { ev_id: i.ev_id, signal };
@@ -549,14 +611,12 @@ impl Alarms {
                 ack_time: None,
             }))?;
         }
-        let k = Known { kind, on: i.on, ack_going: i.ack_going, ack_coming: i.ack_coming };
-        self.remember(i.ev_id, k);
         Ok(())
     }
 
     /// An acknowledgement: one event per signal that waited for it (the CPU
     /// also sends the ids that it refused).
-    fn acked(&mut self, t: Option<Time>, i: Indication) -> Result<()> {
+    fn acked(&mut self, t: Option<Time>, i: &Indication) -> Result<()> {
         let Some(&old) = self.known.get(&i.ev_id) else { return Ok(()) };
         let k = Known { ack_going: old.ack_going | i.ack_going, ack_coming: old.ack_coming | i.ack_coming, ..old };
         let new = (k.ack_going & k.ack_coming) & !(old.ack_going & old.ack_coming);
@@ -574,8 +634,17 @@ impl Alarms {
                 }))?;
             }
         }
-        self.remember(i.ev_id, k);
         Ok(())
+    }
+
+    /// `known` after a message (`kind` None = acknowledgement).
+    fn update(&mut self, kind: Option<AlarmKind>, i: &Indication) {
+        let k = match (kind, self.known.get(&i.ev_id)) {
+            (Some(kind), _) => Known { kind, on: i.on, ack_going: i.ack_going, ack_coming: i.ack_coming },
+            (None, Some(&k)) => Known { ack_going: k.ack_going | i.ack_going, ack_coming: k.ack_coming | i.ack_coming, ..k },
+            (None, None) => return,
+        };
+        self.remember(i.ev_id, k);
     }
 
     fn remember(&mut self, ev_id: u32, k: Known) {
@@ -599,9 +668,16 @@ mod tests {
         2400000460000003000101002612262251368037ff0400101122000000000000000004000000\
         2400000460000004000101012612262251368037ff04000811000000000000000004000000";
 
+    fn list_s(s: &str) -> Result<Vec<Alarm>> {
+        parse_list(&unhex(s), AlarmKind::S).map(|l| active_of(&l))
+    }
+
     #[test]
     fn list() {
-        let l = parse_list(&unhex(LIST)).unwrap();
+        // a wrong type, or the other family, is an error
+        assert!(list_s(&LIST.replacen("26000004", "2600007f", 1)).is_err());
+        assert!(parse_list(&unhex(LIST), AlarmKind::Eight).is_err());
+        let l = list_s(LIST).unwrap();
         let ids: Vec<String> = l.iter().map(|a| a.id.to_string()).collect();
         assert_eq!(ids, ["0x60000001", "0x60000002", "0x60000003", "0x60000004"]);
         assert_eq!(l.iter().map(|a| a.acked).collect::<Vec<_>>(), [false, true, false, true]);
@@ -612,17 +688,17 @@ mod tests {
         let t = l[0].coming.as_ref().unwrap().time.unwrap();
         assert!(crate::textfmt::fmt_rfc3339_offset(&t).starts_with("2026-12-26T22:51:36.204"));
         // it went, but waits for acknowledgement
-        let l = parse_list(&unhex("0001ff0900282600000460000003000001002612262251368037ff04001011222612262251399037ff0400101122")).unwrap();
+        let l = list_s("0001ff0900282600000460000003000001002612262251368037ff04001011222612262251399037ff0400101122").unwrap();
         assert_eq!((l.len(), l[0].state, l[0].acked), (1, AlarmState::Going, false));
         assert!(l[0].going.as_ref().unwrap().time > l[0].coming.as_ref().unwrap().time);
         // it went and is acknowledged
         let done = "0001ff0900282600000460000003000001012612262251368037ff04001011222612262251399037ff0400101122";
-        assert_eq!(parse_list(&unhex(done)).unwrap(), vec![]);
-        assert_eq!(parse_list(&unhex("00010a000000")).unwrap(), vec![]);
+        assert_eq!(list_s(done).unwrap(), vec![]);
+        assert_eq!(list_s("00010a000000").unwrap(), vec![]);
         // a short list is an error, not a panic
         let b = unhex(LIST);
         for n in 0..b.len() {
-            assert!(parse_list(&b[..n]).is_err(), "{n}");
+            assert!(parse_list(&b[..n], AlarmKind::S).is_err(), "{n}");
         }
     }
 

@@ -146,6 +146,15 @@ struct AlarmSub {
     queue: VecDeque<J>,
 }
 
+impl AlarmSub {
+    fn add(&mut self, e: &AlarmEvent) {
+        match e {
+            AlarmEvent::Alarm(a) => self.queue.push_back(alarm_json(a)),
+            AlarmEvent::Mode(_) | AlarmEvent::Unknown(_) => self.started = false,
+        }
+    }
+}
+
 impl AlarmConn {
     /// Gives the events to the subscriptions that have their snapshot. After
     /// a change of the operating mode all of them need a new one.
@@ -155,10 +164,7 @@ impl AlarmConn {
                 log(format!("{why}; reading the active alarms again"));
             }
             for s in self.subs.values_mut().filter(|s| s.started) {
-                match &e {
-                    AlarmEvent::Alarm(a) => s.queue.push_back(alarm_json(a)),
-                    AlarmEvent::Mode(_) | AlarmEvent::Unknown(_) => s.started = false,
-                }
+                s.add(&e);
             }
         }
     }
@@ -494,7 +500,7 @@ impl Device for S7Dev {
         let r = if st.subs[key].started {
             conn.next(wait.min(CYCLIC_WAIT)).map(|ev| (ev, None))
         } else {
-            // the events before the list are only for the other subscriptions
+            // the other subscriptions get all events, this one only those after the list
             conn.active().map(|l| (conn.take(), Some(l)))
         };
         let (events, list) = match r {
@@ -507,9 +513,10 @@ impl Device for S7Dev {
         };
         st.share(events, |m| emit_log(&self.log, &self.ep.id, "warn", m));
         let sub = st.subs.get_mut(key).expect("alarm subscription");
-        if let Some(list) = list {
+        if let Some((list, later)) = list {
             sub.started = true;
             sub.queue.clear();
+            later.iter().for_each(|e| sub.add(e));
             let initial = cfg.get("initial").and_then(|v| v.as_bool()).unwrap_or(true);
             let l = list.iter().filter(|_| initial).map(|a| {
                 let mut j = alarm_json(a);

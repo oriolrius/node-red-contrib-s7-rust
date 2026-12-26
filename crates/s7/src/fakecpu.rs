@@ -103,6 +103,10 @@ pub struct State {
     /// alarms (message service of Userdata group 4) like an S7-300; false: 0x8104
     alarms_on: bool,
     alarms: Vec<FakeAlarm>,
+    /// notification (sub, payload) that the CPU sends before its next answer to an ALARM_8 list request
+    alarm_between: Option<(u8, Vec<u8>)>,
+    /// answer to the ALARM_8 list request (empty = no alarms)
+    alarm8_list: Vec<u8>,
     /// connections with the message service
     alarm_conns: Vec<usize>,
     /// protocol violations seen
@@ -163,9 +167,18 @@ impl Shared {
                 // like PLCSIM: an alarm that went and is acknowledged can stay in the list
                 (Some(out), 0)
             }
+            _ if p[11] == 0x02 => {
+                let between = s.alarm_between.take();
+                let list = if s.alarm8_list.is_empty() { vec![0, 1, 0x0A, 0, 0, 0] } else { s.alarm8_list.clone() };
+                drop(s);
+                if let Some((sub, payload)) = between {
+                    self.alarm_message(&alarm_frame(sub, &payload));
+                }
+                (Some(list), 0)
+            }
             _ => {
                 let mut l = Vec::new();
-                for a in s.alarms.iter().filter(|_| p[11] == 0x04) {
+                for a in &s.alarms {
                     if l.len() % 2 == 1 {
                         l.push(0);
                     }
@@ -193,6 +206,13 @@ impl Shared {
             }
         }
     }
+}
+
+fn alarm_frame(sub: u8, payload: &[u8]) -> Vec<u8> {
+    let mut d = vec![0xFF, 0x09];
+    d.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+    d.extend_from_slice(payload);
+    reply(0x07, [0, 0], &[0x00, 0x01, 0x12, 0x04, 0x11, 0x04, sub, 0x00], &d)
 }
 
 /// A ReadVar data item with bytes, without fill byte.
@@ -246,6 +266,8 @@ impl FakeCpu {
             cyclic_drop: Duration::ZERO,
             alarms_on: false,
             alarms: Vec::new(),
+            alarm_between: None,
+            alarm8_list: Vec::new(),
             alarm_conns: Vec::new(),
             errors: Vec::new(),
         };
@@ -383,10 +405,16 @@ impl FakeCpu {
     }
     /// Sends a notification of group 4 to the connections with the message service.
     pub fn send_alarm(&self, sub: u8, payload: &[u8]) {
-        let mut d = vec![0xFF, 0x09];
-        d.extend_from_slice(&(payload.len() as u16).to_be_bytes());
-        d.extend_from_slice(payload);
-        self.sh.alarm_message(&reply(0x07, [0, 0], &[0x00, 0x01, 0x12, 0x04, 0x11, 0x04, sub, 0x00], &d));
+        self.sh.alarm_message(&alarm_frame(sub, payload));
+    }
+    /// The CPU sends this notification before its next answer to a request for
+    /// the ALARM_8 list, so between the two lists.
+    pub fn alarm_between_lists(&self, sub: u8, payload: &[u8]) {
+        self.lock().alarm_between = Some((sub, payload.to_vec()));
+    }
+    /// The answer to a request for the ALARM_8 list (without data unit header).
+    pub fn set_alarm8_list(&self, payload: &[u8]) {
+        self.lock().alarm8_list = payload.to_vec();
     }
     /// STOP and restart: the alarms are gone, the CPU sends only the mode.
     pub fn restart(&self) {
@@ -630,10 +658,7 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, n: usize) {
                 return;
             }
             if let Some(p) = ack_ind {
-                let mut d = vec![0xFF, 0x09];
-                d.extend_from_slice(&(p.len() as u16).to_be_bytes());
-                d.extend(p);
-                sh.alarm_message(&reply(0x07, [0, 0], &[0x00, 0x01, 0x12, 0x04, 0x11, 0x04, 0x0C, 0x00], &d));
+                sh.alarm_message(&alarm_frame(0x0C, &p));
             }
             continue;
         }

@@ -40,7 +40,7 @@ fn id(n: u32) -> AlarmId {
 #[test]
 fn alarm_s_and_sq() {
     let (mut a, mut c, f) = start();
-    assert_eq!(a.active().unwrap(), vec![]);
+    assert_eq!(a.active().unwrap(), (vec![], vec![]));
     // with acknowledgement: comes, goes, is acknowledged
     f.raise_alarm(id(1).ev_id, true, true, &[1, 2, 3]);
     let x = one(&mut a);
@@ -73,7 +73,7 @@ fn alarm_list_in_more_data_units() {
     assert_eq!(l[13].coming.as_ref().unwrap().values, vec![vec![13; 3]]);
     assert!(f.follow_ups() > 0);
     // the alarms that come before the answer stay in the queue
-    assert_eq!(a.active().unwrap(), l);
+    assert_eq!(a.active().unwrap(), (l.clone(), vec![]));
     assert_eq!(events(&mut a, 60).len(), 60);
     // more ids than one request of 240 bytes takes
     let ids: Vec<AlarmId> = l.iter().map(|x| x.id).collect();
@@ -125,4 +125,57 @@ fn alarms_refused() {
     let e = Alarms::open(&Client::new(opts(&addr))).err().unwrap();
     assert!(e.is_device_error(), "{e}");
     assert!(matches!(Conn::dial(&opts(&addr)).unwrap().active_alarms(), Err(Error::Userdata(0x8104))));
+}
+
+// review of #55
+#[test]
+fn alarm_between_the_lists_is_not_lost() {
+    let (mut a, _c, f) = start();
+    f.alarm_between_lists(0x11, &unhex("26122622513620470001120a16016000000101010100ff0400080a"));
+    let (list, later) = a.active().unwrap();
+    assert_eq!(list, vec![]);
+    assert_eq!(later.len(), 1);
+    assert!(matches!(&later[0], AlarmEvent::Alarm(x) if x.id == id(1) && x.state == AlarmState::Coming));
+    assert_eq!(a.take(), later); // for the receivers that were there before
+                                 // its acknowledgement gives an event: it is a known alarm
+    f.send_alarm(0x0C, &unhex("2612262251362047090112081900600000010001"));
+    assert_eq!(one(&mut a).state, AlarmState::Acknowledged);
+}
+
+// review of #55: signal 1 waits only for the acknowledgement of its going event
+#[test]
+fn alarm_8_list_keeps_both_acknowledgements() {
+    let (mut a, mut c, f) = start();
+    f.set_alarm8_list(&unhex("0001ff09000c0a000002000000050000feff"));
+    let (l, _) = a.active().unwrap();
+    assert_eq!(l, c.active_alarms().unwrap());
+    assert_eq!((l.len(), l[0].id.to_string(), l[0].state, l[0].acked), (1, "0x00000005/1".into(), AlarmState::Going, false));
+    f.send_alarm(0x0C, &unhex("2612262251362047090112081900000000050100"));
+    assert_eq!(one(&mut a).state, AlarmState::Acknowledged);
+}
+
+// review of #55: messages without an event do not keep the caller
+#[test]
+fn alarm_flood_returns_to_the_caller() {
+    let (mut a, _c, f) = start();
+    let p = unhex("2612262251362047090112081900000000050100");
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            for _ in 0..200_000 {
+                if done.load(std::sync::atomic::Ordering::SeqCst) {
+                    break;
+                }
+                f.send_alarm(0x0C, &p);
+            }
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        for _ in 0..5 {
+            let t = Instant::now();
+            assert_eq!(a.next(Duration::from_millis(10)).unwrap(), vec![]);
+            assert!(t.elapsed() < Duration::from_millis(200), "{:?}", t.elapsed());
+        }
+        done.store(true, std::sync::atomic::Ordering::SeqCst);
+        f.drop_connections(); // the sender can wait for a full socket
+    });
 }
