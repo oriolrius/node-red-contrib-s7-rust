@@ -5,11 +5,12 @@
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::{Error, Result};
 use crate::log::{hex_spaced, Level, Log};
 use crate::metrics::Stats;
+use crate::security::PASSWORD_RETRY;
 use crate::wire::{Conn, DialOptions};
 
 /// Device connection state (connector model).
@@ -45,6 +46,9 @@ struct Inner {
     reconnects: u64,
 }
 
+/// The last refused password: when, and the error.
+type Refused = Option<(Instant, Error)>;
+
 /// A device client: one S7 connection, serialised requests (AMQ 1), reconnect
 /// on transport errors. `Send + Sync`: share it with `Arc`.
 pub struct Client {
@@ -55,6 +59,7 @@ pub struct Client {
     max_pdu: AtomicU16,
     /// Set by `cancel`: no new connection attempts.
     cancelled: AtomicBool,
+    refused: Mutex<Refused>,
     inner: Mutex<Inner>,
 }
 
@@ -75,6 +80,7 @@ impl Client {
             stats: Arc::new(Stats::new()),
             max_pdu: AtomicU16::new(0),
             cancelled: AtomicBool::new(false),
+            refused: Mutex::new(None),
             inner: Mutex::new(Inner { conn: None, state: State::Disconnected, detail: String::new(), reconnects: 0 }),
         }
     }
@@ -158,7 +164,24 @@ impl Client {
         if self.is_cancelled() {
             return Err(Error::Io("connection closed".into()));
         }
-        Conn::dial(&self.traced_opts())
+        self.dial(&self.traced_opts())
+    }
+
+    /// Connects. After a refused password it gives the same error without a new
+    /// connection for some time: the tags of a flow can ask many times per second.
+    fn dial(&self, o: &DialOptions) -> Result<Conn> {
+        if let Some((at, e)) = &*self.refused.lock().unwrap() {
+            if at.elapsed() < PASSWORD_RETRY {
+                return Err(e.clone());
+            }
+        }
+        let r = Conn::dial(o);
+        // Only the password gives a Userdata error while the connection opens. Another
+        // result does not end the wait: it can be a connection that started before the refusal.
+        if let Some(e) = r.as_ref().err().filter(|e| e.userdata_code().is_some()) {
+            *self.refused.lock().unwrap() = Some((Instant::now(), e.clone()));
+        }
+        r
     }
 
     fn ensure<'a>(&self, inner: &'a mut Inner) -> Result<&'a mut Conn> {
@@ -185,7 +208,7 @@ impl Client {
                     f(d, err);
                 }
             }));
-            match Conn::dial(&o) {
+            match self.dial(&o) {
                 Err(e) => {
                     self.set_state(inner, State::Faulted, e.to_string());
                     return Err(e);
@@ -263,6 +286,8 @@ impl Client {
                         }
                     }
                 }
+                // a refused password: a new attempt gives the same answer
+                Err(e) if !e.retryable() => return Err(e),
                 Err(e) => last = e,
             }
             self.drop_locked(&mut inner, Some(&last));

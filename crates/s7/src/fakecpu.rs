@@ -109,6 +109,10 @@ pub struct State {
     alarm8_list: Vec<u8>,
     /// connections with the message service
     alarm_conns: Vec<usize>,
+    /// password of the protection level, as sent (masked); empty: no password
+    password: Vec<u8>,
+    /// password requests: true = accepted
+    pub logins: Vec<bool>,
     /// protocol violations seen
     pub errors: Vec<String>,
 }
@@ -264,6 +268,8 @@ impl FakeCpu {
             starts: Vec::new(),
             follow_ups: 0,
             cyclic: false,
+            password: Vec::new(),
+            logins: Vec::new(),
             cyclic_max: 31,
             cyclic_jobs: 0,
             cyclic_mute_from: 0,
@@ -380,6 +386,14 @@ impl FakeCpu {
     /// Closes the connection this long after the answer to a subscribe.
     pub fn set_cyclic_drop(&self, d: Duration) {
         self.lock().cyclic_drop = d;
+    }
+    /// The password of the protection level, as sent (masked).
+    pub fn set_password(&self, masked: &[u8]) {
+        self.lock().password = masked.to_vec();
+    }
+    /// Password requests: true = accepted.
+    pub fn logins(&self) -> Vec<bool> {
+        self.lock().logins.clone()
     }
     /// Alarms on (an S7-300) or off.
     pub fn set_alarms(&self, on: bool) {
@@ -628,6 +642,19 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, n: usize) {
                         ack_ind = Some(p);
                     }
                     r
+                }
+                0x05 if sub == 0x01 => {
+                    let mut s = sh.st.lock().unwrap();
+                    let ok = !s.password.is_empty() && data.get(4..) == Some(&s.password[..]);
+                    s.logins.push(ok);
+                    // no payload in the answer; without a password in the CPU: 0xD605
+                    let err = if ok { 0 } else { 0xD602 + 3 * s.password.is_empty() as u16 };
+                    drop(s);
+                    out = reply(0x07, r, &ud_param(group, sub, 0, false, err), &[0x0A, 0, 0, 0]);
+                    if conn.write_all(&out).is_err() {
+                        return;
+                    }
+                    continue;
                 }
                 0x04 => szl_payload(&sh, data),
                 0x03 => block_func(&sh, sub, data),

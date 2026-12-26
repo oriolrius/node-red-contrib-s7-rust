@@ -283,6 +283,7 @@ impl S7Dev {
             gap: p.gap.map(|g| g as i64),
             little_endian: p.little_endian.unwrap_or(false),
             local_addr: p.local_addr.clone().unwrap_or_default(),
+            password: p.password.as_deref().unwrap_or_default().into(),
         };
         let lg = match &log {
             Some(f) => {

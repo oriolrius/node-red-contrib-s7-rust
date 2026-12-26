@@ -92,6 +92,8 @@ pub struct OpenParams {
     pub cert_trusted: Option<String>,
     /// Name for the check of "trusted" (and SNI); empty = the host.
     pub cert_name: Option<String>,
+    /// S7CommPlus: legitimation. S7comm: protection level of an S7-300/400
+    /// (the other families do not use it).
     pub password: Option<String>,
     pub username: Option<String>,
 }
@@ -911,6 +913,18 @@ mod fakes {
     #[napi]
     pub fn fake_s7_alarms(addr: String, on: bool) {
         with_s7(&addr, |f| f.set_alarms(on));
+    }
+
+    /// The password of the fake classic CPU at `addr`, as sent (masked).
+    #[napi]
+    pub fn fake_s7_password(addr: String, masked: Vec<u8>) {
+        with_s7(&addr, |f| f.set_password(&masked));
+    }
+
+    /// Password requests of the fake classic CPU: true = accepted.
+    #[napi]
+    pub fn fake_s7_logins(addr: String) -> Vec<bool> {
+        with_s7(&addr, |f| f.logins()).unwrap_or_default()
     }
 
     /// An alarm of the fake classic CPU comes or goes; `sq`: it needs acknowledgement.

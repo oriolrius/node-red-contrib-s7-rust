@@ -18,6 +18,7 @@ use crate::error::{local, Error, Result};
 use crate::log::Log;
 use crate::metrics::ms;
 use crate::poll::Quality;
+use crate::security::Password;
 use crate::value::Val;
 use crate::wire::{DialOptions, Item};
 
@@ -47,6 +48,9 @@ pub struct EndpointConfig {
     pub little_endian: bool,
     /// local IP to bind (NIC selection)
     pub local_addr: String,
+    /// password of the protection level: only with the family S7-300 or
+    /// S7-400; it is not sent with another family or without one
+    pub password: Password,
 }
 
 /// Endpoint parameters after the family presets.
@@ -157,6 +161,10 @@ pub fn dial_options(cfg: &EndpointConfig) -> Result<(DialOptions, Option<Family>
         fam = Some(f);
     } else if cfg.link.is_none() {
         o.link_type = 0x03;
+    }
+    if matches!(fam, Some(Family::S7300 | Family::S7400)) {
+        cfg.password.encode()?; // a password that is not possible: say it now
+        o.password = cfg.password.clone();
     }
     Ok((o, fam))
 }

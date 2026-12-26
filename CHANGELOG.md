@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
   acknowledgement (`msg.ack`). `s7 info`: actions `alarms` and `acknowledge` with S7comm. All alarm
   nodes of an endpoint share one more connection. Tested with an S7-300 in S7-PLCSIM V5.4; `ALARM_8`
   and `NOTIFY` are not tested with a CPU. Before, the node gave the error "alarms need S7CommPlus".
+- `s7 endpoint` with S7comm and an S7-300/400: password of the CPU protection level. The endpoint
+  sends it on each connection (also for cyclic data and alarms). After a refusal it stays
+  disconnected and tries again after 30 seconds. Not tested with a CPU that has a password: the
+  request was checked with a fake CPU, and the simulated S7-300 answers it with "password not
+  correct". Other CPU families with S7comm do not use a stored password.
+- Rust crate `s7`: `DialOptions::password`, `EndpointConfig::password` and the type `Password`.
 - Rust crate `s7`: modules `cyclic` (`Cyclic`) and `alarms` (`Alarms`,
   `Conn::active_alarms`).
 

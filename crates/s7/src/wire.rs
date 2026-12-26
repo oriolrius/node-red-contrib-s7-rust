@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use crate::error::{io, local};
 pub use crate::error::{Error, Result};
 use crate::log::hex_spaced;
+use crate::security::Password;
 
 // Area codes.
 pub const AREA_PERIPHERAL: u8 = 0x80; // PI/PQ (PE/PA)
@@ -65,6 +66,8 @@ pub struct DialOptions {
     pub timeout: Duration,
     /// optional local IP to bind (NIC selection).
     pub local_addr: String,
+    /// password of the protection level (S7-300/400); empty = none.
+    pub password: Password,
     /// receives every frame sent ("tx") and received ("rx").
     pub trace: Option<TraceFn>,
     /// called after every S7 request with its duration.
@@ -84,6 +87,7 @@ impl Default for DialOptions {
             max_pdu: 0,
             timeout: Duration::ZERO,
             local_addr: String::new(),
+            password: Password::default(),
             trace: None,
             on_request: None,
         }
@@ -102,6 +106,7 @@ impl fmt::Debug for DialOptions {
             .field("max_pdu", &self.max_pdu)
             .field("timeout", &self.timeout)
             .field("local_addr", &self.local_addr)
+            .field("password", &self.password)
             .finish()
     }
 }
@@ -400,7 +405,7 @@ fn connect(o: &DialOptions, deadline: Instant) -> Result<TcpStream> {
 }
 
 impl Conn {
-    /// Connects, negotiates COTP, and runs Setup Communication.
+    /// Connects, negotiates COTP, runs Setup Communication and gives the password, if any.
     pub fn dial(o: &DialOptions) -> Result<Conn> {
         let mut o = o.clone();
         if o.timeout.is_zero() {
@@ -435,6 +440,12 @@ impl Conn {
             return Err(io(format!("bad setup reply param: {}", hex_spaced(param))));
         }
         cn.max_pdu = u16::from_be_bytes([param[6], param[7]]);
+        if !o.password.is_empty() {
+            // no trace: it would show the password
+            let trace = cn.trace.take();
+            cn.login(&o.password)?;
+            cn.trace = trace;
+        }
         Ok(cn)
     }
 

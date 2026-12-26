@@ -28,6 +28,7 @@ pub mod partner;
 #[cfg(any(test, feature = "fakecpu"))]
 pub mod partner_fake;
 pub mod poll;
+mod security;
 pub mod szl;
 pub mod textfmt;
 pub mod time;
@@ -99,6 +100,7 @@ pub use log::{Level, Log, LogSink};
 pub use metrics::{Snapshot, Stats};
 pub use nodes7addr::parse_node_s7;
 pub use poll::{GroupMetrics, Mode, PollConfig, PollValue, Poller, PollerHandle, Quality, ScanGroup};
+pub use security::Password;
 pub use szl::{component_name, szl_name, OrderInfo};
 pub use textfmt::Zone;
 pub use time::{SignedDuration, Time};
