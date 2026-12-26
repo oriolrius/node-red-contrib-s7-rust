@@ -38,14 +38,13 @@ pub fn decode_clock(b: &[u8], zone: Zone) -> Result<Time> {
     if b.len() < 10 {
         return Err(local(format!("short clock record {}", hex_spaced(b))));
     }
-    let mut year = bcd_byte(b[1]) * 100 + bcd_byte(b[2]);
-    if b[1] == 0 {
-        // some CPUs leave the century byte empty
-        year = 1900 + bcd_byte(b[2]);
-        if year < 1990 {
-            year += 100;
-        }
-    }
+    let yy = bcd_byte(b[2]);
+    let year = match b[1] {
+        0x19 | 0x20 => bcd_byte(b[1]) * 100 + yy,
+        // some CPUs leave the century byte empty, S7-PLCSIM V5.4 leaves garbage in it
+        _ if yy < 90 => 2000 + yy,
+        _ => 1900 + yy,
+    };
     let ms = bcd_byte(b[8]) * 10 + (b[9] >> 4) as i64;
     Ok(textfmt::make_date(year, bcd_byte(b[3]), bcd_byte(b[4]), bcd_byte(b[5]), bcd_byte(b[6]), bcd_byte(b[7]), ms * 1_000_000, zone))
 }

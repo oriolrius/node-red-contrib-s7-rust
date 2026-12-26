@@ -109,6 +109,16 @@ fn read_optimized() {
 fn clock() {
     let tm = fixed_clock(); // Tuesday
     assert_eq!(hex(&encode_clock(&tm)), "00202611032130151233");
+    // The century byte can be empty or garbage (answer of S7-PLCSIM V5.4: e4 f9 26 …).
+    let year = |b: [u8; 3]| {
+        let mut rec = encode_clock(&tm);
+        rec[..3].copy_from_slice(&b);
+        decode_clock(&rec, Zone::Utc).unwrap().date()
+    };
+    assert_eq!(year([0xE4, 0xF9, 0x26]), (2026, 11, 3));
+    assert_eq!(year([0x00, 0x00, 0x26]), (2026, 11, 3));
+    assert_eq!(year([0x00, 0x00, 0x94]), (1994, 11, 3));
+    assert_eq!(year([0x00, 0x19, 0x84]), (1984, 11, 3));
     let (mut cn, f) = dial_fake(240);
     let got = cn.read_clock(Zone::Local).unwrap();
     assert_eq!(got, tm);
