@@ -17,9 +17,8 @@ All notable changes to this project are documented here. The format follows
   (RUSTSEC-2026-0543) is removed, and `cargo audit` has no ignored advisory any more. Text
   formats, DST rules and the values on the wire stay the same (#37). The differences:
   - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
-  - `TZ` with a POSIX rule that has a change time outside 0–24 h or an offset of 24 h (for
-    example Nuuk, `<-03>3<-02>,M3.5.0/-2,M10.5.0/-1`) is now used. Before, it was ignored and the
-    local zone was the zone of the system.
+  - `TZ` with a POSIX rule whose two DST dates are close together or at the end of the year
+    (`365`, for example): some days or hours near these dates can have the other offset.
   - `TZ` with a `right/` zone (with leap seconds): the DST change is up to 27 seconds late or
     early, because the leap seconds of the file are not used.
   - From 2038 (with a POSIX rule in `TZ`: in all years), one second per year is different in 12
