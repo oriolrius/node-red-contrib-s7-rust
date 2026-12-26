@@ -1,10 +1,9 @@
 //! IEC / S7-1200/1500 date and time types and wide strings [std: Siemens "Data
 //! types" help; nodes7 for DTL/DTZ]. All big-endian.
 
-use chrono::{DateTime, Datelike, FixedOffset, NaiveDate, Timelike};
-
 use crate::error::{local, Result};
 use crate::textfmt::{self, Zone, HOUR, MILLISECOND};
+use crate::time::Time;
 use crate::types::{be16, be32, be64, dt_time, put_dt, Native, Type};
 
 /// Element size of the extended types (0 = not one).
@@ -23,12 +22,11 @@ pub(crate) fn is_ext(t: Type) -> bool {
     ext_size(t, 0) != 0
 }
 
-fn date_epoch() -> NaiveDate {
-    NaiveDate::from_ymd_opt(1990, 1, 1).unwrap()
-}
+/// 1990-01-01 (day 0 of DATE) in days since 1970-01-01.
+const DATE_EPOCH: i64 = 7305;
 
 /// Decodes a 12-byte DTL: year(2) month day weekday hour minute second ns(4).
-fn dtl_time(b: &[u8], zone: Zone) -> DateTime<FixedOffset> {
+fn dtl_time(b: &[u8], zone: Zone) -> Time {
     textfmt::make_date(be16(b) as i64, b[2] as i64, b[3] as i64, b[5] as i64, b[6] as i64, b[7] as i64, be32(&b[8..]) as i64, zone)
 }
 
@@ -38,16 +36,13 @@ fn utf16be(b: &[u8]) -> String {
 }
 
 /// The time value of a date/time type (None for the others).
-fn ext_time(t: Type, b: &[u8]) -> Option<DateTime<FixedOffset>> {
+fn ext_time(t: Type, b: &[u8]) -> Option<Time> {
     Some(match t {
         Type::DTZ => dt_time(b, Zone::Utc),
         Type::DTL => dtl_time(b, Zone::Local),
         Type::DTLZ => dtl_time(b, Zone::Utc),
-        Type::Date => {
-            let d = date_epoch() + chrono::TimeDelta::days(be16(b) as i64);
-            Zone::Utc.resolve(&d.and_hms_opt(0, 0, 0).unwrap())
-        }
-        Type::LDT => textfmt::unix_nano_utc(be64(b) as i64),
+        Type::Date => textfmt::make_date(1990, 1, 1 + be16(b) as i64, 0, 0, 0, 0, Zone::Utc),
+        Type::LDT => Time::from_unix_nanos(be64(b) as i64),
         _ => return None,
     })
 }
@@ -138,15 +133,16 @@ pub(crate) fn parse_tod_text(s: &str, unit: i64) -> Result<i64> {
     textfmt::parse_clock_text(u).ok_or_else(|| local(format!("bad time of day {} (use hh:mm:ss.fff or ms)", textfmt::quote(u.as_bytes()))))
 }
 
-fn put_dtl(b: &mut [u8], tm: &DateTime<FixedOffset>) {
-    b[0..2].copy_from_slice(&(tm.year() as u16).to_be_bytes());
-    b[2] = tm.month() as u8;
-    b[3] = tm.day() as u8;
-    b[4] = textfmt::weekday(tm) as u8 + 1;
+fn put_dtl(b: &mut [u8], tm: &Time) {
+    let (y, m, d) = tm.date();
+    b[0..2].copy_from_slice(&(y as u16).to_be_bytes());
+    b[2] = m as u8;
+    b[3] = d as u8;
+    b[4] = tm.weekday() as u8 + 1;
     b[5] = tm.hour() as u8;
     b[6] = tm.minute() as u8;
     b[7] = tm.second() as u8;
-    b[8..12].copy_from_slice(&(tm.nanosecond() % 1_000_000_000).to_be_bytes());
+    b[8..12].copy_from_slice(&tm.nanosecond().to_be_bytes());
 }
 
 pub(crate) fn encode_ext(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
@@ -166,8 +162,7 @@ pub(crate) fn encode_ext(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
         }
         Type::Date => {
             let tm = textfmt::parse_time_text(s, Zone::Utc)?;
-            let day = NaiveDate::from_ymd_opt(tm.year(), tm.month(), tm.day()).unwrap();
-            let d = (day - date_epoch()).num_days();
+            let d = tm.epoch_days() - DATE_EPOCH;
             if !(0..=0xffff).contains(&d) {
                 return Err(local("DATE out of range (1990-01-01 … 2168-12-31)"));
             }
@@ -175,7 +170,7 @@ pub(crate) fn encode_ext(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
         }
         Type::LDT => {
             let tm = textfmt::parse_time_text(s, Zone::Utc)?;
-            b.copy_from_slice(&(textfmt::unix_nano(&tm) as u64).to_be_bytes());
+            b.copy_from_slice(&(tm.unix_nanos() as u64).to_be_bytes());
         }
         Type::TOD | Type::LTOD => {
             let unit = if t == Type::LTOD { 1 } else { MILLISECOND };

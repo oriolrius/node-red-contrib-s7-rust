@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `serde_json` 1.0.157 fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+  Yanked versions of `serde` and `pin-project-lite` are replaced.
+
+### Changed
+
+- Dates and times use the crate `jiff` for the local time zone; the unmaintained `chrono`
+  (RUSTSEC-2026-0543) is removed, and `cargo audit` has no ignored advisory any more. Text
+  formats, DST rules and the values on the wire stay the same (#37). The differences:
+  - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
+  - `TZ` with a POSIX rule whose two DST dates are close together or at the end of the year
+    (for example `ABC5DEF,M3.2.0,M3.2.1`, or the day `365`): the offset can be the other one, also
+    for most of the year. Then DT, DTL and clock writes differ by the DST step.
+  - `TZ` with a `right/` zone (with leap seconds): the DST change is up to 27 seconds late or
+    early, because the leap seconds of the file are not used.
+  - From 2038 (with a POSIX rule in `TZ`: in all years), one second per year is different in 12
+    zones south of the equator: the first
+    second of the hour that DST skips, a local time that does not exist. It now follows the same
+    rule as before 2038 and as in all other zones: it is the instant of the change.
+    - Australia (with Lord Howe, Macquarie and Norfolk Island) and New Zealand (with Chatham):
+      before, it was an earlier instant. DT and DTL writes of exactly this local time have other
+      bytes. Example: Sydney, 2038-10-03 02:00:00 is written as 03:00:00, before as 01:00:00.
+    - Chile (Santiago, Easter Island): the instant and the bytes are the same; only the text
+      shows the offset before the change (00:00 -04:00, before 01:00 -03:00).
+- Rust crate `s7`: the types `s7::Time` and `s7::SignedDuration` replace `chrono::DateTime` and
+  `chrono::TimeDelta` in the public functions; `Zone::Fixed` has the offset in seconds.
+
+### Fixed
+
+- `clock` and `syncClock` read the correct year when the PLC leaves garbage in the century byte
+  of the clock record. With S7-PLCSIM V5.4 the year was 15926 instead of 2026, so `syncClock`
+  set the clock on every call, also when the offset was below the threshold.
+
 ## [1.4.1] - 2026-11-17
 
 ### Fixed

@@ -4,11 +4,10 @@
 
 use std::fmt;
 
-use chrono::{DateTime, FixedOffset};
-
 use crate::error::{local, Error, Result};
 use crate::log::hex_spaced;
 use crate::textfmt::{self, Zone};
+use crate::time::Time;
 use crate::types_ext;
 
 /// The interpretation of an item's bytes.
@@ -177,7 +176,7 @@ pub enum Native {
     F32(f32),
     F64(f64),
     Str(String),
-    Time(DateTime<FixedOffset>),
+    Time(Time),
 }
 
 pub(crate) fn be16(b: &[u8]) -> u16 {
@@ -214,7 +213,7 @@ pub fn s5time_to_ms(b: &[u8]) -> Result<i64> {
 }
 
 /// DATE_AND_TIME (8 bytes BCD) as a time in `zone`.
-pub(crate) fn dt_time(b: &[u8], zone: Zone) -> DateTime<FixedOffset> {
+pub(crate) fn dt_time(b: &[u8], zone: Zone) -> Time {
     let mut y = bcd_byte(b[0]);
     y += if y < 90 { 2000 } else { 1900 };
     let ms = bcd_byte(b[6]) * 10 + (b[7] >> 4) as i64;
@@ -331,17 +330,17 @@ pub fn encode(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
 }
 
 /// Writes a DATE_AND_TIME (8 bytes BCD; byte 7 low nibble = weekday, 1 = Sunday).
-pub(crate) fn put_dt(b: &mut [u8], tm: &DateTime<FixedOffset>) {
-    use chrono::{Datelike, Timelike};
-    let ms = (tm.nanosecond() % 1_000_000_000 / 1_000_000) as i64;
-    b[0] = to_bcd(tm.year() as i64 % 100);
-    b[1] = to_bcd(tm.month() as i64);
-    b[2] = to_bcd(tm.day() as i64);
-    b[3] = to_bcd(tm.hour() as i64);
-    b[4] = to_bcd(tm.minute() as i64);
-    b[5] = to_bcd(tm.second() as i64);
+pub(crate) fn put_dt(b: &mut [u8], tm: &Time) {
+    let ms = (tm.nanosecond() / 1_000_000) as i64;
+    let (y, m, d) = tm.date();
+    b[0] = to_bcd(y % 100);
+    b[1] = to_bcd(m);
+    b[2] = to_bcd(d);
+    b[3] = to_bcd(tm.hour());
+    b[4] = to_bcd(tm.minute());
+    b[5] = to_bcd(tm.second());
     b[6] = to_bcd(ms / 10);
-    b[7] = ((ms % 10) as u8) << 4 | (textfmt::weekday(tm) as u8 + 1);
+    b[7] = ((ms % 10) as u8) << 4 | (tm.weekday() as u8 + 1);
 }
 
 /// Converts one element to a typed value.
