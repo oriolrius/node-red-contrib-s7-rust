@@ -51,8 +51,10 @@ const SYNTAX_NOTIFY: u8 = 0x1C;
 const EVENTS: u8 = 0x81; // alarms and operating mode
 const NAME: &[u8; 8] = b"s7rsnode";
 
-/// Alarms, and an operating mode change, that nobody read: more are an error.
-const MAX_QUEUE: usize = 10_000;
+/// Events that nobody read: more are an error.
+const MAX_QUEUE: usize = 100_000;
+/// One `next` stops at so many events: the rest stays in the socket.
+const HIGH_WATER: usize = 5_000;
 /// Messages that one `next` reads.
 const MAX_FRAMES: usize = 200;
 /// Without a message for this time, a small request checks the connection.
@@ -495,6 +497,9 @@ impl Alarms {
             let Some(f) = self.conn.recv_s7(left)? else { break };
             self.route(&f)?;
             left = Duration::ZERO;
+            if self.queue.len() >= HIGH_WATER {
+                break;
+            }
         }
         self.after.clear();
         if self.last_rx.elapsed() > KEEPALIVE {

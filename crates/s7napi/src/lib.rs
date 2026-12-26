@@ -925,6 +925,21 @@ mod fakes {
         with_s7(&addr, |f| f.restart());
     }
 
+    /// Alarm `id` (ALARM_SQ) comes between the two lists of the next alarm
+    /// subscription, and then (`restart`) the CPU restarts.
+    #[napi]
+    pub fn fake_s7_alarm_between_lists(addr: String, id: u32, restart: bool) {
+        with_s7(&addr, |f| {
+            let mut p = vec![0x26, 0x12, 0x26, 0x22, 0x51, 0x36, 0x20, 0x47, 0x00, 0x01, 0x12, 0x0A, 0x16, 0x01];
+            p.extend_from_slice(&id.to_be_bytes());
+            p.extend_from_slice(&[1, 1, 1, 0, 0xFF, 0x04, 0x00, 0x08, 0x07]);
+            f.alarm_between_lists(0x11, &p);
+            if restart {
+                f.restart_between_lists();
+            }
+        });
+    }
+
     /// Connections of the fake classic CPU that receive alarms.
     #[napi]
     pub fn fake_s7_alarm_connections(addr: String) -> u32 {

@@ -103,8 +103,8 @@ pub struct State {
     /// alarms (message service of Userdata group 4) like an S7-300; false: 0x8104
     alarms_on: bool,
     alarms: Vec<FakeAlarm>,
-    /// notification (sub, payload) that the CPU sends before its next answer to an ALARM_8 list request
-    alarm_between: Option<(u8, Vec<u8>)>,
+    /// notifications that the CPU sends before its next answer to an ALARM_8 list request
+    alarm_between: Vec<Vec<u8>>,
     /// answer to the ALARM_8 list request (empty = no alarms)
     alarm8_list: Vec<u8>,
     /// connections with the message service
@@ -168,11 +168,11 @@ impl Shared {
                 (Some(out), 0)
             }
             _ if p[11] == 0x02 => {
-                let between = s.alarm_between.take();
+                let between = std::mem::take(&mut s.alarm_between);
                 let list = if s.alarm8_list.is_empty() { vec![0, 1, 0x0A, 0, 0, 0] } else { s.alarm8_list.clone() };
                 drop(s);
-                if let Some((sub, payload)) = between {
-                    self.alarm_message(&alarm_frame(sub, &payload));
+                for f in between {
+                    self.alarm_message(&f);
                 }
                 (Some(list), 0)
             }
@@ -206,6 +206,10 @@ impl Shared {
             }
         }
     }
+}
+
+fn mode_frame(mode: u8) -> Vec<u8> {
+    reply(0x07, [0, 0], &[0x01, 0x00, 0x10, 0x10, 0x00, 0x00, mode, 0x00], &[])
 }
 
 fn alarm_frame(sub: u8, payload: &[u8]) -> Vec<u8> {
@@ -266,7 +270,7 @@ impl FakeCpu {
             cyclic_drop: Duration::ZERO,
             alarms_on: false,
             alarms: Vec::new(),
-            alarm_between: None,
+            alarm_between: Vec::new(),
             alarm8_list: Vec::new(),
             alarm_conns: Vec::new(),
             errors: Vec::new(),
@@ -410,7 +414,11 @@ impl FakeCpu {
     /// The CPU sends this notification before its next answer to a request for
     /// the ALARM_8 list, so between the two lists.
     pub fn alarm_between_lists(&self, sub: u8, payload: &[u8]) {
-        self.lock().alarm_between = Some((sub, payload.to_vec()));
+        self.lock().alarm_between.push(alarm_frame(sub, payload));
+    }
+    /// A restart (see `restart`) between the two lists.
+    pub fn restart_between_lists(&self) {
+        self.lock().alarm_between.extend([0, 1, 2].map(mode_frame));
     }
     /// The answer to a request for the ALARM_8 list (without data unit header).
     pub fn set_alarm8_list(&self, payload: &[u8]) {
@@ -420,7 +428,7 @@ impl FakeCpu {
     pub fn restart(&self) {
         self.lock().alarms.clear();
         for mode in [0, 1, 2] {
-            self.sh.alarm_message(&reply(0x07, [0, 0], &[0x01, 0x00, 0x10, 0x10, 0x00, 0x00, mode, 0x00], &[]));
+            self.sh.alarm_message(&mode_frame(mode));
         }
     }
     /// Open client connections.

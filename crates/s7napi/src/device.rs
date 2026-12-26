@@ -147,8 +147,18 @@ struct AlarmSub {
 }
 
 impl AlarmSub {
+    /// An event for a subscription that has its snapshot. After a mode change
+    /// it needs a new one, which has the alarms that come later.
     fn add(&mut self, e: &AlarmEvent) {
+        if !self.started {
+            return;
+        }
         match e {
+            // nobody reads them (Node-RED is blocked): start again with the list
+            AlarmEvent::Alarm(_) if self.queue.len() >= ALARM_QUEUE => {
+                self.queue.clear();
+                self.started = false;
+            }
             AlarmEvent::Alarm(a) => self.queue.push_back(alarm_json(a)),
             AlarmEvent::Mode(_) | AlarmEvent::Unknown(_) => self.started = false,
         }
@@ -163,21 +173,20 @@ impl AlarmConn {
             if let AlarmEvent::Unknown(why) = &e {
                 log(format!("{why}; reading the active alarms again"));
             }
-            for s in self.subs.values_mut().filter(|s| s.started) {
-                s.add(&e);
-            }
+            self.subs.values_mut().for_each(|s| s.add(&e));
         }
     }
 
     fn lost(&mut self) {
         self.conn = None;
         self.retry_at = Some(Instant::now() + ALARM_RETRY);
-        for s in self.subs.values_mut() {
-            *s = AlarmSub::default();
-        }
+        // the events that came before stay in the queues
+        self.subs.values_mut().for_each(|s| s.started = false);
     }
 }
 
+/// Events that wait for one subscription.
+const ALARM_QUEUE: usize = 100_000;
 /// Pause before the alarm connection opens again.
 const ALARM_RETRY: Duration = Duration::from_secs(2);
 
@@ -476,7 +485,11 @@ impl Device for S7Dev {
     fn alarm_poll(&self, key: &str, cfg: &J, wait: Duration) -> Result<AlarmPush, String> {
         let mut guard = self.alarms.lock().unwrap();
         let st = &mut *guard;
-        st.subs.entry(key.to_string()).or_default();
+        let sub = st.subs.entry(key.to_string()).or_default();
+        // first the events that came before a mode change or a lost connection
+        if !sub.queue.is_empty() {
+            return Ok(AlarmPush::Alarms(sub.queue.drain(..).collect(), false));
+        }
         if st.conn.is_none() {
             if self.ep.client.status().0 != State::Connected || st.retry_at.is_some_and(|t| Instant::now() < t) {
                 return Ok(AlarmPush::Down);
@@ -506,6 +519,8 @@ impl Device for S7Dev {
         let (events, list) = match r {
             Ok(x) => x,
             Err(e) => {
+                let events = conn.take();
+                st.share(events, |_| {});
                 emit_log(&self.log, &self.ep.id, "warn", format!("alarms lost: {e}; subscribing again"));
                 st.lost();
                 return Ok(AlarmPush::Down);
@@ -515,7 +530,6 @@ impl Device for S7Dev {
         let sub = st.subs.get_mut(key).expect("alarm subscription");
         if let Some((list, later)) = list {
             sub.started = true;
-            sub.queue.clear();
             later.iter().for_each(|e| sub.add(e));
             let initial = cfg.get("initial").and_then(|v| v.as_bool()).unwrap_or(true);
             let l = list.iter().filter(|_| initial).map(|a| {

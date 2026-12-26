@@ -179,3 +179,16 @@ fn alarm_flood_returns_to_the_caller() {
         f.drop_connections(); // the sender can wait for a full socket
     });
 }
+
+// review of #55: more events than the queue takes, in one burst
+#[test]
+fn alarm_burst_keeps_all_events() {
+    let (mut a, _c, f) = start();
+    for n in 0..200 {
+        let on = if n % 2 == 0 { "ff" } else { "00" };
+        let items: String = (1..=10).map(|i| format!("120a1600{i:08x}{on}{on}ffff")).collect();
+        f.send_alarm(0x05, &unhex(&format!("2612262251362047000a{items}")));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(events(&mut a, 200 * 80).len(), 16_000);
+}

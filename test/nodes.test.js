@@ -383,6 +383,31 @@ test('S7comm: s7 alarms (S7-300 fake)', async () => {
   await until(() => fakes.fakeS7AlarmConnections(addr) === 0);
 });
 
+// review of #55: an alarm that comes while a second node reads the list, also when
+// the CPU restarts just after it: one message for each node, then the new list
+test('S7comm: s7 alarms keeps an alarm before a restart', async () => {
+  for (const restart of [false, true]) {
+    const addr = fakes.startFakeS7(240);
+    const [host, port] = addr.split(':');
+    fakes.fakeS7Alarms(addr, true);
+    const ep = await load({ host, port, cpu: '300' }, []);
+    const got = { a: [], b: [] };
+    ep.bridge.on('alarms', (ev) => got[ev.sub].push(ev.snapshot ? 'list' : ev.alarms.map((x) => `${x.id} ${x.state}`).join()));
+    await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'a' });
+    await until(() => got.a.length === 1);
+    fakes.fakeS7AlarmBetweenLists(addr, 0x60000001, restart);
+    await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'b' });
+    await sleep(500);
+    const want = ['list', '0x60000001 coming', ...(restart ? ['list'] : [])];
+    // the three mode messages of a restart can give more than one list
+    const once = (l) => l.filter((x, i) => x !== l[i - 1]);
+    assert.deepEqual([once(got.a), once(got.b)], [want, want]);
+    await ep.bridge.unsubscribe('a');
+    await ep.bridge.unsubscribe('b');
+    await helper.unload();
+  }
+});
+
 test('S7CommPlus: s7 alarms (FW V4 fake)', async () => {
   const addr = fakes.startFakeS7Plus(false, true);
   const [host, port] = addr.split(':');
