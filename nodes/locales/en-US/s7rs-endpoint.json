@@ -57,7 +57,7 @@
     "placeholder": {
       "default": "default",
       "username": "empty: legacy password only",
-      "password": "empty: no legitimation",
+      "password": "empty: no password",
       "certName": "empty: the host (IP address or DNS name)"
     },
     "hint": {

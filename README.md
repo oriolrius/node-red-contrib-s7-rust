@@ -79,7 +79,7 @@ Then restart Node-RED. The nodes are in the **network** category of the palette.
 
 | Node | Function |
 |---|---|
-| `s7 endpoint` (config) | One PLC connection: protocol, host, port. S7comm: CPU family, rack/slot or TSAPs, PDU, gap, byte order. S7CommPlus: remote TSAP, TLS and the check of the PLC certificate, user, password (stored as a credential). |
+| `s7 endpoint` (config) | One PLC connection: protocol, host, port. S7comm: CPU family, rack/slot or TSAPs, PDU, gap, byte order, password (S7-300/400). S7CommPlus: remote TSAP, TLS and the check of the PLC certificate, user, password (stored as a credential). |
 | `s7 read` | Reads tags when a message arrives. Output: one value, `{tag: value}` or an array. |
 | `s7 write` | Writes the tag of the node, the tag in `msg.topic`, or `msg.payload = {tag: value, …}` in one request. |
 | `s7 watch` | Sends only the changes. Mode "read cyclically": a Rust thread reads the tags at an interval, with an optional conditional rate ("Fast while" a tag is true). Mode "PLC subscription" (S7CommPlus, and S7comm with an S7-300/400): the PLC sends the values. |
@@ -134,7 +134,7 @@ This map shows each protocol function and where it is available. It is strict: a
 | Cyclic data | userdata group 2, subfunctions 1 (subscribe) and 4 (unsubscribe), on its own connection; S7-300/400 only (an S7-1200/1500 answers 0x8104, not supported) | ✅ | `s7 watch` (mode "PLC subscription") |
 | Change-driven data | userdata group 2, subfunction 5 (an S7-300 answers 0x8104; S7-400 not tested) | ❌ | — |
 | Alarms and messages | userdata group 4: message service, alarm list, acknowledgement; ALARM_S/SQ/D/DQ, ALARM_8, NOTIFY (an S7-1500 answers 0x8104: S7-300/400 only). Tested with a simulated S7-300 and ALARM_S/SQ/D/DQ; ALARM_8 and NOTIFY (S7-400) are not tested with a CPU | ✅ | `s7 alarms`, `s7 info`: `alarms`, `acknowledge` (S7-1500: over S7CommPlus) |
-| Protection level password | userdata group 5 (security) (an S7-1500 answers 0x8104: S7-300/400 only) | ❌ | — (S7-1500: S7CommPlus legitimation) |
+| Protection level password | userdata group 5 (security), subfunction 1, on each connection (an S7-1500 answers 0x8104: S7-300/400 only). Tested with a fake CPU; the simulated S7-300 only confirmed the refusal of a password (0xD602) | ✅ | `s7 endpoint` (password) (S7-1500: S7CommPlus legitimation) |
 | Programmer commands, force | userdata group 1 | ❌ | — |
 | BSEND/BRCV | userdata group 6 (type/group 0x46 / 0x86), fragments of the PDU size, blocks up to 65534 bytes, over an S7 connection (Node-RED active, TSAPs of the connection) | ✅ | `s7 bsend`, `s7 brcv` (endpoint protocol "S7 partner") |
 | USEND/URCV | userdata with the R_ID in the parameters (syntax id 0x13), one to four areas in one PDU, not acknowledged, on the same S7 connection | ✅ | `s7 usend`, `s7 urcv` (endpoint protocol "S7 partner") |
@@ -176,7 +176,8 @@ This map shows each protocol function and where it is available. It is strict: a
    addresses (`DB1.DBW2`).
 3. Rack 0, slot 1 (the defaults for these families).
 
-**S7comm on S7-300/400**: rack 0, slot 2 (default). **LOGO! 8**: select *LOGO! 8* or
+**S7comm on S7-300/400**: rack 0, slot 2 (default). When the CPU has a protection level with a
+password, set the password in the endpoint (it goes over the network without encryption). **LOGO! 8**: select *LOGO! 8* or
 *LOGO! 8 (TSAP)* and set up a server connection in LOGO!Soft Comfort.
 
 **S7CommPlus (S7-1200/1500)**: no PUT/GET, optimized DBs are fine. Use symbols. If the CPU has an

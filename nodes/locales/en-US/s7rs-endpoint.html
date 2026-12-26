@@ -12,6 +12,10 @@
   <p>Rack, slot and link type come from the CPU family when they are empty
     (S7-300: slot 2; S7-1200/1500: slot 1). With TSAPs set, rack and slot are not used.</p>
   <p>Gap: tags in the same area and DB that are closer than N bytes are read as one block.</p>
+  <p>Password (S7-300/400): the password of the protection level in the CPU properties, up to 8
+    characters. It is sent on each connection, masked but not encrypted: other devices on the
+    network can read it. When the CPU refuses it, the endpoint stays disconnected and tries again
+    after 30 seconds. It is stored as a Node-RED credential.</p>
   <h4>S7CommPlus</h4>
   <p>Symbols are resolved once per session (a reconnect resolves them again). The password is
     stored as a Node-RED credential.</p>

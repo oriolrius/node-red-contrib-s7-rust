@@ -44,13 +44,15 @@
         const v = $('#node-config-input-certVerify').val();
         $('.s7rs-classic').toggle(!plus && !partner);
         $('.s7rs-plus').toggle(plus);
+        const s7300 = proto === 's7' && /^[34]00$/.test($('#node-config-input-cpu').val());
+        $('.s7rs-password').toggle(plus || s7300);
         $('.s7rs-tsap').toggle(!plus);
         $('.s7rs-partner').toggle(partner);
         $('.s7rs-tls').toggle(tls);
         $('.s7rs-cert-fp').toggle(tls && v === 'fingerprint');
         $('.s7rs-cert-trusted').toggle(tls && v === 'trusted');
       };
-      $('#node-config-input-protocol, #node-config-input-tls, #node-config-input-certVerify').on('change', sync);
+      $('#node-config-input-protocol, #node-config-input-cpu, #node-config-input-tls, #node-config-input-certVerify').on('change', sync);
       sync();
       // reads the certificate of the deployed endpoint (the user checks it before trusting it)
       $('#s7rs-cert-read').on('click', () => {
@@ -197,7 +199,7 @@
     <label for="node-config-input-username"><i class="fa fa-user"></i> <span data-i18n="s7rs-endpoint.label.username"></span></label>
     <input type="text" id="node-config-input-username" data-i18n="[placeholder]s7rs-endpoint.placeholder.username" />
   </div>
-  <div class="form-row s7rs-plus">
+  <div class="form-row s7rs-password">
     <label for="node-config-input-password"><i class="fa fa-lock"></i> <span data-i18n="s7rs-endpoint.label.password"></span></label>
     <input type="password" id="node-config-input-password" data-i18n="[placeholder]s7rs-endpoint.placeholder.password" />
   </div>

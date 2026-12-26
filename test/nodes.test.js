@@ -333,6 +333,29 @@ test('S7comm: watch reads cyclically when the CPU has no free cyclic job', async
   await until(() => a.at(-1).payload === 3 && b.at(-1).payload === 4);
 });
 
+test('S7comm: password of the protection level (S7-300 fake)', async () => {
+  const read = [{ id: 'r', type: 's7rs-read', tags: 'MB1' }];
+  const start = (password, cpu, state) => {
+    const addr = fakes.startFakeS7(240);
+    const [host, port] = addr.split(':');
+    fakes.fakeS7Password(addr, [...Buffer.from('2662075221735406', 'hex')]); // "s7test"
+    return load({ host, port, cpu }, read, { ep: { password } }, state).then((ep) => ({ addr, ep }));
+  };
+  let t = await start('s7test', '300');
+  assert.equal((await ask('r', {})).payload, 0);
+  assert.deepEqual(fakes.fakeS7Logins(t.addr), [true]);
+  await helper.unload();
+  t = await start('wrong', '300', 'faulted');
+  assert.match(t.ep.state.detail, /password not correct/);
+  assert.doesNotMatch(t.ep.state.detail, /wrong/);
+  await assert.rejects(ask('r', {}), /password not correct/);
+  assert.deepEqual(fakes.fakeS7Logins(t.addr), [false]); // not one login for each request
+  await helper.unload();
+  // a password that stays in the credentials of another family is not sent
+  t = await start('s7test', '1500');
+  assert.deepEqual(fakes.fakeS7Logins(t.addr), []);
+});
+
 test('S7comm: s7 alarms (S7-300 fake)', async () => {
   const addr = fakes.startFakeS7(240);
   const [host, port] = addr.split(':');

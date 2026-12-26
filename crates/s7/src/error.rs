@@ -64,6 +64,7 @@ pub fn userdata_err_text(code: u16) -> Option<&'static str> {
         0xd403 => "SZL ID not available",
         0x8304 => "service not allowed in this CPU state",
         0x8500 => "the answer does not fit in the PDU",
+        0xd602 => "password not correct",
         0xd802 => "no such cyclic job",
         0xd804 => "cyclic period not supported",
         0xd805 => "no free cyclic job in the CPU",

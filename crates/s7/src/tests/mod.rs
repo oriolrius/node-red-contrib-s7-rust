@@ -6,6 +6,7 @@ mod cyclic_test;
 mod endpoint_test;
 mod ext_test;
 mod features_test;
+mod password_test;
 mod s7_server_test;
 mod s7_test;
 
