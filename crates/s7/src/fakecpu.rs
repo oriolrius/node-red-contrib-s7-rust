@@ -160,7 +160,7 @@ impl Shared {
                         None => out.push(0x0A),
                     }
                 }
-                s.alarms.retain(|a| a.on || !a.acked);
+                // like PLCSIM: an alarm that went and is acknowledged can stay in the list
                 (Some(out), 0)
             }
             _ => {
@@ -557,11 +557,11 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, n: usize) {
                 }
                 continue;
             }
+            if s7.len() > sh.st.lock().unwrap().pdu as usize {
+                continue; // like PLCSIM: no answer
+            }
             let (payload, err) = match group {
                 0x02 => {
-                    if s7.len() > sh.st.lock().unwrap().pdu as usize {
-                        continue; // like PLCSIM: no answer
-                    }
                     if conn.write_all(&cyc.request(r, sub, data, &conn)).is_err() {
                         return;
                     }

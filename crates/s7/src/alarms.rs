@@ -291,10 +291,13 @@ fn parse_list(p: &[u8]) -> Result<Vec<Alarm>> {
                 *edge = t.map(|t| AlarmEdge { time: Some(t), values: v });
             }
         }
-        // a signal is in the list when it is on or waits for acknowledgement
-        for signal in signals(kind, on | !ack_going | !ack_coming) {
+        for signal in signals(kind, 0xFF) {
             let id = AlarmId { ev_id, signal };
             let b = id.bits();
+            // the CPU can keep alarms that went and are acknowledged: not active
+            if (on | !(ack_going & ack_coming)) & b == 0 {
+                continue;
+            }
             out.push(Alarm {
                 id,
                 kind,
@@ -403,7 +406,8 @@ impl Alarms {
     /// The CPU takes it only on a connection with the message service (else 0xD403).
     /// It sends an acknowledgement event for each one that it did.
     pub fn acknowledge(&mut self, ids: &[AlarmId]) -> Result<Vec<u8>> {
-        let max = ((self.conn.max_pdu as usize).saturating_sub(24) / 8).clamp(1, 255);
+        // S7 header 10, param 8, data header 4, function and count 2; 10 bytes per id
+        let max = ((self.conn.max_pdu as usize).saturating_sub(24) / 10).clamp(1, 255);
         let mut out = Vec::new();
         for part in ids.chunks(max) {
             let mut p = vec![0x09, part.len() as u8];
@@ -611,6 +615,9 @@ mod tests {
         let l = parse_list(&unhex("0001ff0900282600000460000003000001002612262251368037ff04001011222612262251399037ff0400101122")).unwrap();
         assert_eq!((l.len(), l[0].state, l[0].acked), (1, AlarmState::Going, false));
         assert!(l[0].going.as_ref().unwrap().time > l[0].coming.as_ref().unwrap().time);
+        // it went and is acknowledged
+        let done = "0001ff0900282600000460000003000001012612262251368037ff04001011222612262251399037ff0400101122";
+        assert_eq!(parse_list(&unhex(done)).unwrap(), vec![]);
         assert_eq!(parse_list(&unhex("00010a000000")).unwrap(), vec![]);
         // a short list is an error, not a panic
         let b = unhex(LIST);
