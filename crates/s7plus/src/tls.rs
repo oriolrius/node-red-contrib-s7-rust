@@ -136,7 +136,10 @@ impl fmt::Debug for TlsOptions {
     }
 }
 
-/// The ring crypto provider.
+/// The ring crypto provider. rustls deprecates it since 0.23.48 only because it has no
+/// post-quantum algorithms. The other provider (aws-lc-rs) needs a C build for each
+/// target of the package.
+#[allow(deprecated)]
 pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
