@@ -11,6 +11,17 @@ All notable changes to this project are documented here. The format follows
 - `serde_json` 1.0.157 fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
   Yanked versions of `serde` and `pin-project-lite` are replaced.
 
+### Changed
+
+- Dates and times use the crate `jiff` for the local time zone; the unmaintained `chrono`
+  (RUSTSEC-2026-0543) is removed, and `cargo audit` has no ignored advisory any more. Text
+  formats, DST rules and the values on the wire stay the same (#37). Two differences:
+  - When the variable `TZ` names a zone that does not exist, the local zone is UTC (as in
+    Node.js). Before, it was the zone of `/etc/localtime`.
+  - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
+- Rust crate `s7`: the types `s7::Time` and `s7::SignedDuration` replace `chrono::DateTime` and
+  `chrono::TimeDelta` in the public functions; `Zone::Fixed` has the offset in seconds.
+
 ## [1.4.1] - 2026-11-17
 
 ### Fixed

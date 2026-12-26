@@ -15,7 +15,7 @@ fakecpu = []
 fuzzing = []
 
 [dependencies]
-chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 socket2 = "0.6"
 
 [dev-dependencies]

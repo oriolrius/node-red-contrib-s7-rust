@@ -4,15 +4,13 @@
 
 use std::time::Duration;
 
-use chrono::{TimeZone, Utc};
-
 use super::{dial_fake, hex, unhex};
 use crate::addr::parse_tag;
 use crate::blocks::{block_file, encode_s7_timestamp, upload_filename, upload_param, upload_start_param, BlockType};
 use crate::control::{plc_start_param, plc_stop_param};
 use crate::cpu::{parse_family, Family};
 use crate::fakecpu::{Block, FakeCpu, AREA_FLAGS as FAKE_FLAGS};
-use crate::textfmt::Zone;
+use crate::textfmt::{make_date, Zone};
 use crate::types::{decode, encode, native, Native, Type};
 use crate::userdata::{userdata_next, userdata_req, GROUP_BLOCK, GROUP_CPU, UD_TS_OCTET};
 use crate::wire::{cotp_connect_request, s7_frame, DialOptions, Item, AREA_DB, AREA_FLAGS};
@@ -130,7 +128,7 @@ fn blocks_against_fake() {
     assert_eq!(bi.version_string(), "1.2");
     assert_eq!(bi.checksum, 0xBEEF);
     assert_eq!((bi.load_size, bi.mc7_size, bi.local_data), (450, 450 - 36, 20));
-    assert_eq!(bi.code_date, Utc.with_ymd_and_hms(2026, 11, 4, 12, 0, 0).unwrap());
+    assert_eq!(bi.code_date, make_date(2026, 11, 4, 12, 0, 0, 0, Zone::Utc));
     assert_eq!(&encode_s7_timestamp(&bi.code_date)[..], &bi.raw[22..28], "timestamp round trip");
     let e = cn.get_block_info(BlockType::FB, 9).unwrap_err();
     assert_eq!(e.item_code(), Some(0x0A), "missing block info err = {e}");
@@ -284,9 +282,8 @@ fn date_time_types() {
     let nv = dtl.natives(&unhex("07ea0b04040d2d1e075bcd15")).unwrap();
     match &nv[0] {
         Native::Time(tm) => {
-            use chrono::Timelike;
             assert_eq!(tm.nanosecond(), 123456789);
-            assert_eq!(*tm.offset(), Zone::Local.convert(tm).offset().to_owned(), "local zone");
+            assert_eq!(tm.offset(), Zone::Local.convert(tm).offset(), "local zone");
         }
         other => panic!("dtl native = {other:?}"),
     }
