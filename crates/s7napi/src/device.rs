@@ -7,7 +7,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use serde_json::{json, Value as J};
 
-use s7::{parse_block_type, szl_name, Endpoint, EndpointConfig, State, Val, Zone};
+use s7::textfmt::{fmt_rfc3339_ms, fmt_rfc3339_offset, parse_rfc3339_strict};
+use s7::{parse_block_type, szl_name, Endpoint, EndpointConfig, SignedDuration, State, Time, Val, Zone};
 
 use crate::{LogFn, OpenParams, OpenResult, StatusFn};
 
@@ -273,29 +274,29 @@ impl Device for S7Dev {
             }
             "clock" => {
                 let t = self.run(|cn| cn.read_clock(Zone::Local))?;
-                json!({"time": t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)})
+                json!({"time": fmt_rfc3339_ms(&t)})
             }
             "setClock" => {
                 let t = match a.get("time").and_then(|v| v.as_str()) {
-                    Some(s) => chrono::DateTime::parse_from_rfc3339(s).map_err(|e| format!("time: {e}"))?,
+                    Some(s) => parse_clock_arg(s)?,
                     None => Zone::Utc.now(),
                 };
                 self.run_once(|cn| cn.set_clock(&t, Zone::Local))?;
-                json!({"time": t.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)})
+                json!({"time": fmt_rfc3339_ms(&t)})
             }
             "syncClock" => {
-                let th = chrono::TimeDelta::milliseconds(arg_u64(a, "thresholdMs").unwrap_or(0) as i64);
+                let th = SignedDuration::from_millis(arg_u64(a, "thresholdMs").unwrap_or(0) as i64);
                 // the read is retried; only the set is not repeated after it was sent
                 let (plc, now) = self.run(|cn| {
                     let now = Zone::Utc.now();
                     Ok((cn.read_clock(Zone::Local)?, now))
                 })?;
-                let off = plc.signed_duration_since(now);
-                let synced = !(th > chrono::TimeDelta::zero() && off < th && off > -th);
+                let off = plc.since(&now);
+                let synced = !(th.is_positive() && off < th && off > -th);
                 if synced {
                     self.run_once(|cn| cn.set_clock(&Zone::Utc.now(), Zone::Local))?;
                 }
-                json!({"offsetMs": off.num_milliseconds(), "synced": synced})
+                json!({"offsetMs": off.as_millis() as i64, "synced": synced})
             }
             "blocks" => {
                 let c = self.run(|cn| cn.block_counts())?;
@@ -318,7 +319,7 @@ impl Device for S7Dev {
                     "type": b.typ.name(), "number": b.number, "language": s7::language_name(b.language),
                     "flags": b.flags, "loadSize": b.load_size, "localData": b.local_data, "mc7Size": b.mc7_size,
                     "author": b.author, "family": b.family, "name": b.name, "version": b.version_string(),
-                    "checksum": b.checksum, "codeDate": b.code_date.to_rfc3339(), "interfaceDate": b.interface_date.to_rfc3339(),
+                    "checksum": b.checksum, "codeDate": fmt_rfc3339_offset(&b.code_date), "interfaceDate": fmt_rfc3339_offset(&b.interface_date),
                 })
             }
             x => return Err(format!("unknown action {x:?} for s7 (status, identify, cpuState, szl, szlList, clock, setClock, syncClock, blocks, listBlocks, blockInfo)")),
@@ -332,6 +333,12 @@ impl Device for S7Dev {
     fn shutdown(&self) {
         self.ep.close();
     }
+}
+
+/// The `time` argument of setClock: RFC 3339, also with a space or lower-case letters
+/// ("2026-11-03 21:30:15z").
+fn parse_clock_arg(s: &str) -> Result<Time, String> {
+    parse_rfc3339_strict(s).ok_or_else(|| format!("time: {s:?} is not an RFC 3339 time (for example 2026-11-03T21:30:15+01:00)"))
 }
 
 /// UTC time as RFC 3339 with nanoseconds.

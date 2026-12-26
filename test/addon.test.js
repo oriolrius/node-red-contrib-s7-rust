@@ -107,6 +107,24 @@ test('S7comm: value conversions, columns and errors', async () => {
   await until(() => ev.status.some((s) => s[1] === 'disconnected'));
 });
 
+test('S7comm: setClock accepts RFC 3339 only', async () => {
+  const { native, conn } = await open('s7', addon.startFakeS7(960));
+  const call = async (a, args) => JSON.parse(await native.call(conn, a, JSON.stringify(args || {})));
+  const clock = async () => Date.parse((await call('clock')).time);
+  try {
+    await call('setClock', { time: '2026-01-02T03:04:05Z' });
+    assert.equal(await clock(), Date.UTC(2026, 0, 2, 3, 4, 5));
+    for (const time of ['nope', '2027-01-02T3:04:05Z', '2027-01-02T03:04:05,123Z', '2027-01-02T03:04:60Z', '2027-01-02T03:04:05']) {
+      await assert.rejects(call('setClock', { time }), /not an RFC 3339 time/, time);
+    }
+    assert.equal(await clock(), Date.UTC(2026, 0, 2, 3, 4, 5), 'a refused time must not reach the PLC');
+    await call('setClock', { time: '2026-01-02 03:04:06.5\u221201:00' });
+    assert.equal(await clock(), Date.UTC(2026, 0, 2, 4, 4, 6, 500));
+  } finally {
+    native.stop();
+  }
+});
+
 test('S7CommPlus: status, browse and read through the addon', async () => {
   const { native, conn } = await open('s7plus', addon.startFakeS7Plus());
   try {

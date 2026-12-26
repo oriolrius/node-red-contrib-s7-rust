@@ -4,8 +4,6 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use chrono::TimeDelta;
-
 use super::{dial_fake, fixed_clock, hex, opts, start_fake};
 use crate::addr::parse_tag;
 use crate::client::{Client, State};
@@ -14,6 +12,7 @@ use crate::cpu::{parse_family, Family};
 use crate::error::Error;
 use crate::poll::{Mode, PollConfig, PollValue, Poller, Quality, ScanGroup};
 use crate::textfmt::Zone;
+use crate::time::SignedDuration;
 use crate::wire::{cotp_connect_request, DialOptions, Item, AREA_DB, AREA_FLAGS};
 
 /// A5: an explicit remote TSAP replaces the rack/slot form.
@@ -114,14 +113,14 @@ fn clock() {
     let got = cn.read_clock(Zone::Local).unwrap();
     assert_eq!(got, tm);
     // Threshold larger than the offset: no sync.
-    let (_, synced) = cn.sync_clock(&(tm + TimeDelta::seconds(2)), TimeDelta::seconds(10), Zone::Local).unwrap();
+    let (_, synced) = cn.sync_clock(&(tm + SignedDuration::from_secs(2)), SignedDuration::from_secs(10), Zone::Local).unwrap();
     assert!(!synced, "sync under threshold");
     // Over threshold: set to now.
-    let (off, synced) = cn.sync_clock(&Zone::Local.now(), TimeDelta::seconds(1), Zone::Local).unwrap();
-    assert!(synced && off != TimeDelta::zero(), "sync over threshold: off={off} synced={synced}");
+    let (off, synced) = cn.sync_clock(&Zone::Local.now(), SignedDuration::from_secs(1), Zone::Local).unwrap();
+    assert!(synced && off != SignedDuration::ZERO, "sync over threshold: off={off:?} synced={synced}");
     let now = decode_clock(&f.clock(), Zone::Local).unwrap();
-    let d = Zone::Local.now().signed_duration_since(now);
-    assert!(d.abs() < TimeDelta::seconds(2), "clock after sync off by {d}");
+    let d = Zone::Local.now().since(&now);
+    assert!(d.abs() < SignedDuration::from_secs(2), "clock after sync off by {d:?}");
 }
 
 /// A9 + E3 + E4: reconnect after a broken link; state and stats.

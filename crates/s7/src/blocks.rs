@@ -3,10 +3,9 @@
 
 use std::fmt;
 
-use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
-
 use crate::error::{io, local, Result};
 use crate::log::hex_spaced;
+use crate::time::{SignedDuration, Time};
 use crate::userdata::GROUP_BLOCK;
 use crate::wire::Conn;
 
@@ -132,9 +131,9 @@ pub struct BlockInfo {
     pub version: u8,
     pub checksum: u16,
     /// code (last modified) timestamp
-    pub code_date: DateTime<Utc>,
+    pub code_date: Time,
     /// interface timestamp
-    pub interface_date: DateTime<Utc>,
+    pub interface_date: Time,
     pub raw: Vec<u8>,
 }
 
@@ -154,21 +153,20 @@ impl BlockInfo {
     }
 }
 
-/// Day 0 of the 6-byte S7 timestamp (ms since midnight + days since 1984-01-01).
-fn s7_epoch() -> DateTime<Utc> {
-    NaiveDate::from_ymd_opt(1984, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap().and_utc()
-}
+/// Day 0 of the 6-byte S7 timestamp (ms since midnight + days since 1984-01-01),
+/// in days since 1970-01-01.
+const S7_EPOCH: i64 = 5113;
 
-pub fn decode_s7_timestamp(b: &[u8]) -> DateTime<Utc> {
+pub fn decode_s7_timestamp(b: &[u8]) -> Time {
     let ms = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
     let days = u16::from_be_bytes([b[4], b[5]]);
-    s7_epoch() + TimeDelta::days(days as i64) + TimeDelta::milliseconds(ms as i64)
+    Time::UNIX_EPOCH + SignedDuration::from_hours((S7_EPOCH + days as i64) * 24) + SignedDuration::from_millis(ms as i64)
 }
 
-pub fn encode_s7_timestamp(t: &DateTime<Utc>) -> [u8; 6] {
-    let day = t.date_naive().and_hms_opt(0, 0, 0).unwrap().and_utc();
-    let ms = (*t - day).num_milliseconds() as u32;
-    let days = (day - s7_epoch()).num_days() as u16;
+pub fn encode_s7_timestamp(t: &Time) -> [u8; 6] {
+    let t = t.with_offset(0);
+    let ms = ((t.hour() * 3600 + t.minute() * 60 + t.second()) * 1000) as u32 + t.nanosecond() / 1_000_000;
+    let days = (t.epoch_days() - S7_EPOCH) as u16;
     let m = ms.to_be_bytes();
     let d = days.to_be_bytes();
     [m[0], m[1], m[2], m[3], d[0], d[1]]

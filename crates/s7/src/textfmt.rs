@@ -3,9 +3,8 @@
 //! ("1h2m3.5s") and date/time layouts (calendar normalisation, the
 //! "YYYY-MM-DD hh:mm:ss.fffffffff" layout, RFC 3339 nano).
 
-use chrono::{DateTime, Datelike, FixedOffset, Local, NaiveDate, NaiveDateTime, Offset, TimeDelta, TimeZone, Timelike, Utc};
-
 use crate::error::{local, Error, Result};
+use crate::time::{valid_date, Time};
 
 // ---- numbers and booleans --------------------------------------------------
 
@@ -444,7 +443,7 @@ pub fn parse_duration(orig: &str) -> Result<i64> {
     Ok(d as i64)
 }
 
-// ---- time.Time --------------------------------------------------------------
+// ---- date and time ---------------------------------------------------------
 
 /// A time zone for wall-clock fields: the host's local
 /// zone, UTC, or a fixed offset (no IANA database here).
@@ -453,84 +452,49 @@ pub enum Zone {
     #[default]
     Local,
     Utc,
-    Fixed(FixedOffset),
+    /// Seconds east of UTC.
+    Fixed(i32),
 }
 
 impl Zone {
     /// The same instant in this zone.
-    pub fn convert(&self, t: &DateTime<FixedOffset>) -> DateTime<FixedOffset> {
+    pub fn convert(&self, t: &Time) -> Time {
         match self {
-            Zone::Local => t.with_timezone(&Local).fixed_offset(),
-            Zone::Utc => t.with_timezone(&Utc).fixed_offset(),
-            Zone::Fixed(o) => t.with_timezone(o),
+            Zone::Local => t.to_local(),
+            Zone::Utc => t.with_offset(0),
+            Zone::Fixed(o) => t.with_offset(*o),
         }
     }
 
-    /// Resolves a wall-clock time in this zone (gap / overlap: earliest).
-    pub fn resolve(&self, ndt: &NaiveDateTime) -> DateTime<FixedOffset> {
+    /// Resolves a wall-clock time in this zone, given as if it was UTC (DST
+    /// overlap: the later instant; gap: the first second
+    /// is the instant of the change, the rest moves by the length of the gap).
+    pub fn resolve(&self, wall: &Time) -> Time {
         match self {
-            Zone::Utc => Utc.from_utc_datetime(ndt).fixed_offset(),
-            Zone::Fixed(o) => {
-                let off = TimeDelta::seconds(o.local_minus_utc() as i64);
-                o.from_utc_datetime(&(*ndt - off))
-            }
-            Zone::Local => match Local.from_local_datetime(ndt).earliest() {
-                Some(t) => t.fixed_offset(),
-                None => {
-                    // inside a DST gap: use the offset in force just before it
-                    let off = Local.offset_from_utc_datetime(ndt).fix();
-                    let utc = *ndt - TimeDelta::seconds(off.local_minus_utc() as i64);
-                    Local.from_utc_datetime(&utc).fixed_offset()
-                }
-            },
+            Zone::Utc => wall.wall_at_offset(0),
+            Zone::Fixed(o) => wall.wall_at_offset(*o),
+            Zone::Local => wall.wall_in_local(),
         }
     }
 
     /// Current time in this zone.
-    pub fn now(&self) -> DateTime<FixedOffset> {
-        self.convert(&Utc::now().fixed_offset())
+    pub fn now(&self) -> Time {
+        self.convert(&Time::now_utc())
     }
-}
-
-fn epoch_utc() -> DateTime<FixedOffset> {
-    DateTime::<Utc>::UNIX_EPOCH.fixed_offset()
 }
 
 /// A date/time from calendar fields in `zone`, including the normalisation of
 /// out-of-range fields (month 13 = January of next year, day 0 = last day of
 /// previous month…).
 #[allow(clippy::too_many_arguments)]
-pub fn make_date(y: i64, mon: i64, d: i64, h: i64, mi: i64, s: i64, ns: i64, zone: Zone) -> DateTime<FixedOffset> {
-    let m0 = mon - 1;
-    let y = y + m0.div_euclid(12);
+pub fn make_date(y: i64, mon: i64, d: i64, h: i64, mi: i64, s: i64, ns: i64, zone: Zone) -> Time {
+    let m0 = mon.saturating_sub(1);
+    let y = y.saturating_add(m0.div_euclid(12));
     let m = m0.rem_euclid(12) + 1;
-    let Some(first) = i32::try_from(y).ok().and_then(|y| NaiveDate::from_ymd_opt(y, m as u32, 1)) else {
-        return epoch_utc();
-    };
-    let delta = TimeDelta::try_days(d - 1)
-        .and_then(|x| x.checked_add(&TimeDelta::try_hours(h)?))
-        .and_then(|x| x.checked_add(&TimeDelta::try_minutes(mi)?))
-        .and_then(|x| x.checked_add(&TimeDelta::try_seconds(s)?))
-        .and_then(|x| x.checked_add(&TimeDelta::nanoseconds(ns)));
-    let Some(ndt) = delta.and_then(|dl| first.and_hms_opt(0, 0, 0)?.checked_add_signed(dl)) else {
-        return epoch_utc();
-    };
-    zone.resolve(&ndt)
-}
-
-/// Unix nanoseconds to a UTC time.
-pub fn unix_nano_utc(ns: i64) -> DateTime<FixedOffset> {
-    DateTime::<Utc>::from_timestamp_nanos(ns).fixed_offset()
-}
-
-/// Unix nanoseconds of a time.
-pub fn unix_nano(t: &DateTime<FixedOffset>) -> i64 {
-    t.timestamp_nanos_opt().unwrap_or(if t.timestamp() < 0 { i64::MIN } else { i64::MAX })
-}
-
-/// Weekday: Sunday = 0.
-pub fn weekday(t: &DateTime<FixedOffset>) -> u32 {
-    t.weekday().num_days_from_sunday()
+    match Time::from_fields(y, m, d, h, mi, s, ns) {
+        Some(wall) => zone.resolve(&wall),
+        None => Time::UNIX_EPOCH,
+    }
 }
 
 fn frac9(ns: u32) -> String {
@@ -541,7 +505,7 @@ fn frac9(ns: u32) -> String {
     s.trim_end_matches('0').to_string()
 }
 
-fn year4(y: i32) -> String {
+fn year4(y: i64) -> String {
     if y < 0 {
         format!("-{:04}", -y)
     } else {
@@ -550,35 +514,62 @@ fn year4(y: i32) -> String {
 }
 
 /// Layout "YYYY-MM-DD".
-pub fn fmt_date(t: &DateTime<FixedOffset>) -> String {
-    format!("{}-{:02}-{:02}", year4(t.year()), t.month(), t.day())
+pub fn fmt_date(t: &Time) -> String {
+    let (y, m, d) = t.date();
+    format!("{}-{m:02}-{d:02}", year4(y))
 }
 
 /// Layout "YYYY-MM-DD hh:mm:ss".
-fn fmt_dt(t: &DateTime<FixedOffset>, sep: char) -> String {
+fn fmt_dt(t: &Time, sep: char) -> String {
     format!("{}{sep}{:02}:{:02}:{:02}", fmt_date(t), t.hour(), t.minute(), t.second())
 }
 
 /// Layout "YYYY-MM-DD hh:mm:ss.fffffffff" (trailing zeros dropped).
-pub fn fmt_ns_layout(t: &DateTime<FixedOffset>) -> String {
-    format!("{}{}", fmt_dt(t, ' '), frac9(t.nanosecond() % 1_000_000_000))
+pub fn fmt_ns_layout(t: &Time) -> String {
+    format!("{}{}", fmt_dt(t, ' '), frac9(t.nanosecond()))
 }
 
 /// Layout "YYYY-MM-DD hh:mm:ss.fff".
-pub fn fmt_ms_layout(t: &DateTime<FixedOffset>) -> String {
-    format!("{}.{:03}", fmt_dt(t, ' '), (t.nanosecond() % 1_000_000_000) / 1_000_000)
+pub fn fmt_ms_layout(t: &Time) -> String {
+    format!("{}.{:03}", fmt_dt(t, ' '), t.nanosecond() / 1_000_000)
+}
+
+/// UTC offset "±hh:mm".
+fn fmt_offset(off: i32) -> String {
+    let a = off.unsigned_abs();
+    format!("{}{:02}:{:02}", if off < 0 { '-' } else { '+' }, a / 3600, a % 3600 / 60)
+}
+
+fn fmt_z(t: &Time) -> String {
+    if t.offset() == 0 {
+        "Z".to_string()
+    } else {
+        fmt_offset(t.offset())
+    }
 }
 
 /// RFC 3339 with nanoseconds ("YYYY-MM-DDThh:mm:ss.fffffffffZ07:00").
-pub fn fmt_rfc3339_nano(t: &DateTime<FixedOffset>) -> String {
-    let off = t.offset().local_minus_utc();
-    let z = if off == 0 {
-        "Z".to_string()
-    } else {
-        let a = off.unsigned_abs();
-        format!("{}{:02}:{:02}", if off < 0 { '-' } else { '+' }, a / 3600, a % 3600 / 60)
+pub fn fmt_rfc3339_nano(t: &Time) -> String {
+    format!("{}{}{}", fmt_dt(t, 'T'), frac9(t.nanosecond()), fmt_z(t))
+}
+
+/// RFC 3339 with milliseconds ("YYYY-MM-DDThh:mm:ss.fffZ07:00"). A year after 9999
+/// has a "+" (ISO 8601), and an offset with seconds is rounded to the minute.
+pub fn fmt_rfc3339_ms(t: &Time) -> String {
+    let plus = if t.date().0 > 9999 { "+" } else { "" };
+    let z = match t.offset() {
+        0 => "Z".to_string(),
+        off => fmt_offset(off + 30 * off.signum()),
     };
-    format!("{}{}{z}", fmt_dt(t, 'T'), frac9(t.nanosecond() % 1_000_000_000))
+    format!("{plus}{}.{:03}{z}", fmt_dt(t, 'T'), t.nanosecond() / 1_000_000)
+}
+
+/// RFC 3339, milliseconds only when not zero and a numeric offset also for UTC
+/// ("YYYY-MM-DDThh:mm:ss+00:00"): the block dates, which have a resolution of 1 ms.
+pub fn fmt_rfc3339_offset(t: &Time) -> String {
+    let ms = t.nanosecond() / 1_000_000;
+    let frac = if ms == 0 { String::new() } else { format!(".{ms:03}") };
+    format!("{}{frac}{}", fmt_dt(t, 'T'), fmt_offset(t.offset()))
 }
 
 /// Layout "hh:mm:ss.fffffffff" of a duration since midnight (wraps every 24 h).
@@ -648,21 +639,20 @@ impl<'a> Cur<'a> {
     }
 }
 
-fn valid(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64) -> Option<NaiveDateTime> {
-    if !(0..24).contains(&h) || !(0..60).contains(&mi) || !(0..60).contains(&s) {
+fn valid(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ns: i64) -> Option<Time> {
+    if !(0..24).contains(&h) || !(0..60).contains(&mi) || !(0..60).contains(&s) || !valid_date(y, m, d) {
         return None;
     }
-    NaiveDate::from_ymd_opt(i32::try_from(y).ok()?, u32::try_from(m).ok()?, u32::try_from(d).ok()?)?
-        .and_hms_opt(h as u32, mi as u32, s as u32)
+    Time::from_fields(y, m, d, h, mi, s, ns)
 }
 
 /// Parses RFC 3339 with optional fractional seconds.
-pub fn parse_rfc3339(s: &str) -> Option<DateTime<FixedOffset>> {
+pub fn parse_rfc3339(s: &str) -> Option<Time> {
     let mut c = Cur { s: s.as_bytes() };
     let (y, m, d) = c.date()?;
     c.lit(b'T')?;
     let (h, mi, sec, ns) = c.clock(true)?;
-    let ndt = valid(y, m, d, h, mi, sec)? + TimeDelta::nanoseconds(ns);
+    let wall = valid(y, m, d, h, mi, sec, ns)?;
     let off = match c.s.first()? {
         b'Z' => {
             c.s = &c.s[1..];
@@ -684,8 +674,22 @@ pub fn parse_rfc3339(s: &str) -> Option<DateTime<FixedOffset>> {
     if !c.s.is_empty() {
         return None;
     }
-    let fo = FixedOffset::east_opt(off)?;
-    Some(Zone::Fixed(fo).resolve(&ndt))
+    if off.abs() >= 86_400 {
+        return None;
+    }
+    Some(Zone::Fixed(off).resolve(&wall))
+}
+
+/// Parses RFC 3339 for a clock set: only full fields ("03:04:05") and "." before the
+/// fraction; also a space or "t" before the time, "z", and U+2212 as the offset sign.
+pub fn parse_rfc3339_strict(s: &str) -> Option<Time> {
+    let b = s.as_bytes();
+    if b.len() < 20 || !matches!(b[10], b'T' | b't' | b' ') || b[13] != b':' || b[19] == b',' {
+        return None;
+    }
+    // get() is None inside a character of more than one byte
+    let (date, time, rest) = (s.get(..10)?, s.get(11..19)?, s.get(19..)?);
+    parse_rfc3339(&format!("{date}T{time}{}", rest.replacen('\u{2212}', "-", 1).replacen('z', "Z", 1)))
 }
 
 /// The layouts `parseTimeText` tries after RFC 3339.
@@ -696,7 +700,7 @@ enum Layout {
     Date,    // YYYY-MM-DD
 }
 
-fn parse_layout(s: &str, l: Layout, zone: Zone) -> Option<DateTime<FixedOffset>> {
+fn parse_layout(s: &str, l: Layout, zone: Zone) -> Option<Time> {
     let mut c = Cur { s: s.as_bytes() };
     let (y, m, d) = c.date()?;
     let (h, mi, sec, ns) = match l {
@@ -709,13 +713,13 @@ fn parse_layout(s: &str, l: Layout, zone: Zone) -> Option<DateTime<FixedOffset>>
     if !c.s.is_empty() {
         return None;
     }
-    let ndt = valid(y, m, d, h, mi, sec)? + TimeDelta::nanoseconds(ns);
-    Some(zone.resolve(&ndt))
+    let wall = valid(y, m, d, h, mi, sec, ns)?;
+    Some(zone.resolve(&wall))
 }
 
 /// Parses "now", RFC 3339, or "YYYY-MM-DD hh:mm:ss[.fff]" with an
 /// optional " UTC"/"Z" suffix; plain text is read in `zone`.
-pub fn parse_time_text(s: &str, zone: Zone) -> Result<DateTime<FixedOffset>> {
+pub fn parse_time_text(s: &str, zone: Zone) -> Result<Time> {
     let mut s = s.trim();
     let mut zone = zone;
     if s.eq_ignore_ascii_case("now") {
@@ -822,5 +826,61 @@ mod tests {
         assert!(parse_time_text("2026-02-30", Zone::Utc).is_err());
         assert_eq!(fmt_tod(-1), "23:59:59.999999999");
         assert_eq!(parse_clock_text("13:45").unwrap(), 13 * HOUR + 45 * MINUTE);
+    }
+
+    #[test]
+    fn rfc3339_formats() {
+        let t = make_date(2026, 11, 3, 21, 30, 15, 120_000_000, Zone::Utc);
+        assert_eq!(fmt_rfc3339_nano(&t), "2026-11-03T21:30:15.12Z");
+        assert_eq!(fmt_rfc3339_ms(&t), "2026-11-03T21:30:15.120Z");
+        assert_eq!(fmt_rfc3339_offset(&t), "2026-11-03T21:30:15.120+00:00");
+        assert_eq!(fmt_rfc3339_ms(&t.with_offset(-12_600)), "2026-11-03T18:00:15.120-03:30");
+        // Monrovia until 1972 (-00:44:30), Madrid until 1901 (-00:14:44), garbage year
+        assert_eq!(fmt_rfc3339_ms(&t.with_offset(-2_670)), "2026-11-03T20:45:45.120-00:45");
+        assert_eq!(fmt_rfc3339_ms(&t.with_offset(-884)), "2026-11-03T21:15:31.120-00:15");
+        assert_eq!(fmt_rfc3339_ms(&make_date(15_926, 12, 26, 0, 0, 0, 0, Zone::Utc)), "+15926-12-26T00:00:00.000Z");
+        // the block dates of `s7 info` have a numeric offset, not "Z"
+        assert_eq!(fmt_rfc3339_offset(&make_date(1984, 1, 1, 0, 0, 0, 0, Zone::Utc)), "1984-01-01T00:00:00+00:00");
+    }
+
+    #[test]
+    fn make_date_normalises() {
+        let f = |y, m, d, h, mi, s, ns| fmt_ns_layout(&make_date(y, m, d, h, mi, s, ns, Zone::Utc));
+        assert_eq!(f(2026, 13, 1, 0, 0, 0, 0), "2027-01-01 00:00:00");
+        assert_eq!(f(2026, 3, 0, 0, 0, 0, 0), "2026-02-28 00:00:00");
+        assert_eq!(f(2026, 0, 0, 24, 60, 60, 1_500_000_000), "2025-12-01 01:01:01.5");
+        for x in [i64::MIN, i64::MAX] {
+            assert_eq!(make_date(x, 255, 1, 0, 0, 0, 0, Zone::Local), Time::UNIX_EPOCH);
+            assert_eq!(make_date(2026, x, 1, 0, 0, 0, 0, Zone::Utc), Time::UNIX_EPOCH);
+            assert_eq!(make_date(2026, 1, x, x, x, x, x, Zone::Utc), Time::UNIX_EPOCH);
+        }
+    }
+
+    #[test]
+    fn rfc3339_strict() {
+        let want = make_date(2026, 1, 2, 3, 4, 5, 0, Zone::Utc);
+        for s in ["2026-01-02T03:04:05Z", "2026-01-02 03:04:05z", "2026-01-02t02:04:05-01:00", "2026-01-02T02:04:05\u{2212}01:00"] {
+            assert_eq!(parse_rfc3339_strict(s), Some(want), "{s}");
+        }
+        for s in [
+            "",
+            "2026-01-02T3:04:05Z",
+            "2026-01-02T3:04:05.0Z",
+            "2026-01-02T03:04:05,123Z",
+            "2026-01-02T03:04:60Z",
+            "2026-01-02T03:04:05",
+            "2026\u{2212}01-02T03:04:05Z",
+            "2026-01-02T03:04:0\u{2212}5Z",
+        ] {
+            assert_eq!(parse_rfc3339_strict(s), None, "{s}");
+        }
+    }
+
+    #[test]
+    fn rfc3339_parse_limits() {
+        assert!(parse_rfc3339("2026-01-01T00:00:00+24:00").is_none());
+        assert!(parse_rfc3339("2026-02-29T00:00:00Z").is_none());
+        let t = parse_rfc3339("2026-01-01T00:00:00.5-23:59").unwrap();
+        assert_eq!((t.offset(), t.with_offset(0).hour(), t.with_offset(0).minute()), (-86_340, 23, 59));
     }
 }

@@ -24,7 +24,7 @@ pub(crate) fn unhex(s: &str) -> Vec<u8> {
 }
 
 /// 2026-11-03 21:30:15.123 local time (a Tuesday).
-pub(crate) fn fixed_clock() -> chrono::DateTime<chrono::FixedOffset> {
+pub(crate) fn fixed_clock() -> crate::Time {
     make_date(2026, 11, 3, 21, 30, 15, 123_000_000, Zone::Local)
 }
 
