@@ -150,18 +150,24 @@ impl AlarmSub {
     /// An event for a subscription that has its snapshot. After a mode change
     /// it needs a new one, which has the alarms that come later.
     fn add(&mut self, e: &AlarmEvent) {
+        match e {
+            AlarmEvent::Alarm(a) => self.push(|| alarm_json(a)),
+            AlarmEvent::Mode(_) | AlarmEvent::Unknown(_) => self.started = false,
+        }
+    }
+
+    /// The only way into the queue, so its limit is always valid.
+    fn push(&mut self, event: impl FnOnce() -> J) {
         if !self.started {
             return;
         }
-        match e {
+        if self.queue.len() >= ALARM_QUEUE {
             // nobody reads them (Node-RED is blocked): start again with the list
-            AlarmEvent::Alarm(_) if self.queue.len() >= ALARM_QUEUE => {
-                self.queue.clear();
-                self.started = false;
-            }
-            AlarmEvent::Alarm(a) => self.queue.push_back(alarm_json(a)),
-            AlarmEvent::Mode(_) | AlarmEvent::Unknown(_) => self.started = false,
+            self.queue.clear();
+            self.started = false;
+            return;
         }
+        self.queue.push_back(event());
     }
 }
 
@@ -676,8 +682,8 @@ impl Device for S7Dev {
                     .filter(|(_, c)| **c != 0xFF)
                     .map(|(i, c)| json!({"id": i.to_string(), "state": "ackFailed", "ackResult": c}))
                     .collect();
-                for s in guard.subs.values_mut().filter(|s| s.started) {
-                    s.queue.extend(failed.iter().cloned());
+                for s in guard.subs.values_mut() {
+                    failed.iter().for_each(|f| s.push(|| f.clone()));
                 }
                 json!({"sent": ids.iter().map(|i| i.to_string()).collect::<Vec<_>>(), "failed": failed})
             }
@@ -710,4 +716,22 @@ fn parse_clock_arg(s: &str) -> Result<Time, String> {
 pub fn rfc3339_now() -> String {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     s7plus::DateTime::from_unix_nanos(d.as_nanos() as i64).rfc3339_nano()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // review of #55: every event counts for the limit, also a refused acknowledgement
+    #[test]
+    fn alarm_queue_limit() {
+        let mut s = AlarmSub::default();
+        s.push(|| J::Null);
+        assert!(s.queue.is_empty()); // no list yet
+        s.started = true;
+        (0..ALARM_QUEUE).for_each(|_| s.push(|| J::Null));
+        assert_eq!((s.queue.len(), s.started), (ALARM_QUEUE, true));
+        s.push(|| J::Null);
+        assert_eq!((s.queue.len(), s.started), (0, false));
+    }
 }
