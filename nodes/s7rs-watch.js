@@ -1,6 +1,6 @@
 'use strict';
 // s7rs-watch: a Rust thread reads the tags at a fixed (or conditional) rate, or
-// (mode push, S7CommPlus) a PLC subscription sends the changes; the node sends
+// (mode push: S7CommPlus, S7-300/400) the PLC sends them; the node sends
 // only the values that changed.
 
 const { text, parseTags, getEndpoint } = require('../lib/common');

@@ -18,7 +18,7 @@
     },
     "mode": {
       "poll": "read cyclically",
-      "push": "PLC subscription (S7CommPlus)"
+      "push": "PLC subscription (S7CommPlus, S7-300/400)"
     },
     "output": {
       "each": "one message per tag (topic = tag)",

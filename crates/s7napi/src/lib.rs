@@ -872,16 +872,45 @@ mod fakes {
     }
 
     /// Starts a fake classic CPU (M 4096 B, I 1024 B, DB1 2000 B + the given DBs);
-    /// returns "127.0.0.1:port". Lives until the process exits.
+    /// returns "127.0.0.1:port". Lives until the process exits. `cyclic_jobs`:
+    /// it has cyclic data like an S7-300, with so many jobs.
     #[napi]
-    pub fn start_fake_s7(pdu: u32, dbs: Option<Vec<u32>>) -> String {
+    pub fn start_fake_s7(pdu: u32, dbs: Option<Vec<u32>>, cyclic_jobs: Option<u32>) -> String {
         let f = s7::fakecpu::FakeCpu::new(pdu as u16);
+        if let Some(n) = cyclic_jobs {
+            f.set_cyclic(true, n as usize);
+        }
         for n in dbs.unwrap_or_default() {
             f.add_db(n as u16, 65536);
         }
         let a = f.start();
         KEEP.lock().unwrap().push(Box::new(f));
         a
+    }
+
+    fn with_s7<T>(addr: &str, f: impl FnOnce(&s7::fakecpu::FakeCpu) -> T) -> Option<T> {
+        let keep = KEEP.lock().unwrap();
+        keep.iter().filter_map(|b| b.downcast_ref::<s7::fakecpu::FakeCpu>()).find(|f| f.has_addr(addr)).map(f)
+    }
+
+    /// [running cyclic jobs, S7 job requests, accepted connections] of the
+    /// fake classic CPU at `addr`.
+    #[napi]
+    pub fn fake_s7_counters(addr: String) -> Vec<u32> {
+        with_s7(&addr, |f| vec![f.cyclic_jobs() as u32, f.reqs() as u32, f.conns() as u32]).unwrap_or_default()
+    }
+
+    /// The fake classic CPU at `addr` closes the connection `ms` after each
+    /// answer to a cyclic data subscribe (0: no).
+    #[napi]
+    pub fn fake_s7_cyclic_drop(addr: String, ms: u32) {
+        with_s7(&addr, |f| f.set_cyclic_drop(std::time::Duration::from_millis(ms as u64)));
+    }
+
+    /// Closes every client connection of the fake classic CPU at `addr`.
+    #[napi]
+    pub fn fake_s7_drop_connections(addr: String) {
+        with_s7(&addr, |f| f.drop_connections());
     }
 
     /// Starts a fake S7-1200 speaking S7CommPlus (DB1 "Data_block_1", M tags

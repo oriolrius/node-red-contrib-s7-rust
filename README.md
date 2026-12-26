@@ -82,7 +82,7 @@ Then restart Node-RED. The nodes are in the **network** category of the palette.
 | `s7 endpoint` (config) | One PLC connection: protocol, host, port. S7comm: CPU family, rack/slot or TSAPs, PDU, gap, byte order. S7CommPlus: remote TSAP, TLS and the check of the PLC certificate, user, password (stored as a credential). |
 | `s7 read` | Reads tags when a message arrives. Output: one value, `{tag: value}` or an array. |
 | `s7 write` | Writes the tag of the node, the tag in `msg.topic`, or `msg.payload = {tag: value, …}` in one request. |
-| `s7 watch` | Sends only the changes. Mode "read cyclically": a Rust thread reads the tags at an interval, with an optional conditional rate ("Fast while" a tag is true). Mode "PLC subscription" (S7CommPlus): the PLC sends the changes. |
+| `s7 watch` | Sends only the changes. Mode "read cyclically": a Rust thread reads the tags at an interval, with an optional conditional rate ("Fast while" a tag is true). Mode "PLC subscription" (S7CommPlus, and S7comm with an S7-300/400): the PLC sends the values. |
 | `s7 alarms` | S7CommPlus: a message when a PLC alarm comes or goes (alarm subscription; the active alarms at start). `msg.ack` acknowledges alarms. |
 | `s7 info` | Diagnostics. Both protocols: `status`, `cpuState`. S7comm: `identify`, `szl`, `szlList`, `clock`, `setClock`, `syncClock`, `blocks`, `listBlocks`, `blockInfo`. S7CommPlus: `info`, `certificate`, `dbs`, `browse`, `alarms`, `limits`, `resolve`, `links`. |
 | `s7 bsend` | Sends `msg.payload` as a block to a PLC `BRCV` (S7 connection, protocol "S7 partner"). Writes to the PLC. |
@@ -131,7 +131,8 @@ This map shows each protocol function and where it is available. It is strict: a
 | PLC hot / cold start | job 0x28, PI service `P_PROGRAM` | 🔒 | — |
 | Block download, delete | jobs 0x1A, 0x1B, 0x1C, PI service `_DELE` | ❌ | — |
 | Compress, copy RAM to ROM | PI services `_GARB`, `_MODU` | ❌ | — |
-| Cyclic data | userdata group 2 (an S7-1200/1500 answers 0x8104, not supported: S7-300/400 only) | ❌ | — (`s7 watch` uses polling; S7CommPlus: mode "PLC subscription") |
+| Cyclic data | userdata group 2, subfunctions 1 (subscribe) and 4 (unsubscribe), on its own connection; S7-300/400 only (an S7-1200/1500 answers 0x8104, not supported) | ✅ | `s7 watch` (mode "PLC subscription") |
+| Change-driven data | userdata group 2, subfunction 5 (an S7-300 answers 0x8104; S7-400 not tested) | ❌ | — |
 | Alarms and messages | userdata group 4 alarm subfunctions, NOTIFY, ALARM_S/ALARM_8 (an S7-1500 answers 0x8104: S7-300/400 only) | ❌ | — (S7-1500: `s7 alarms` over S7CommPlus) |
 | Protection level password | userdata group 5 (security) (an S7-1500 answers 0x8104: S7-300/400 only) | ❌ | — (S7-1500: S7CommPlus legitimation) |
 | Programmer commands, force | userdata group 1 | ❌ | — |
@@ -304,6 +305,9 @@ S7-1200 on the same LAN).
 - `s7 watch`, mode "PLC subscription": the cycle time is the interval (100 ms or more; S7-1500
   FW V4.x sends no changes without a cycle time). Each subscription uses one of the PLC
   subscription resources (`s7 info` → `limits`); when the PLC refuses it, the node reads cyclically.
+- The same mode with an S7-300/400 (S7comm): the PLC sends all values each period (100 to 900 ms,
+  1 to 9 s, 10 to 90 s) on one more connection for the endpoint. The number of cyclic jobs is a
+  limit of the CPU. Tested with a CPU 319-3 in S7-PLCSIM V5.4, not with a real S7-300 or S7-400.
 - S7CommPlus: the PLC certificate is not verified by default (TLS then protects against passive
   capture only); set "PLC certificate" in the endpoint. No revocation check (CRL / OCSP).
 

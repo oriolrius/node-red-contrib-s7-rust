@@ -80,6 +80,7 @@ address (default 192.168.0.1).
 | `node test/plcsim/live_usend.js` | S7 partner endpoint: `s7 urcv` gets the PLC USEND (two areas: 10 bytes and an Int), `s7 usend` sends 100 bytes to the PLC URCV; checks both against `PartnerData`; prints `RESULT ok` |
 | `node test/plcsim/live_partner.js [bytes]` | S7 partner endpoint: `s7 brcv` gets the PLC BSEND (`sendSize` = bytes, default 1800: fragmented), `s7 bsend` sends a block to the PLC BRCV; checks both against `PartnerData` (read with S7CommPlus); prints `RESULT ok` |
 | `node test/plcsim/live_cert.js` | reads the PLC certificate (`s7 info` `certificate`), then connects with a pinned fingerprint, with the certificate as trusted certificate, with a wrong fingerprint and with a wrong certificate name; prints the state of each and `RESULT ok` |
+| `node test/plcsim/live_cyclic.js [host] [cpu] [slot]` | cyclic data (`s7 watch` push mode, S7comm) with the S7-300 of S7-PLCSIM V5.4 (default 192.168.0.10): two subscriptions, writes MW202 ten times and prints the time to the message, then restores it. With `192.168.0.1 1500 1` it shows the fallback to cyclic reads |
 
 Expected: push mode sends all tags first, then `tick` / `rSine` every 100 ms and the writes about
 100 ms later; `alReq` comes about 20 ms after the write of `alarmReq = true` with the value

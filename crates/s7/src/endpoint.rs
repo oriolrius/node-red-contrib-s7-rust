@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::addr::{parse_tag, Tag};
 use crate::client::{Client, State};
 use crate::cpu::{parse_family, parse_tsap, Family};
+use crate::cyclic::Cyclic;
 use crate::error::{local, Error, Result};
 use crate::log::Log;
 use crate::metrics::ms;
@@ -214,6 +215,27 @@ impl Endpoint {
     fn tags_of<'a>(&self, addrs: impl Iterator<Item = &'a str>) -> Vec<Result<Arc<Tag>>> {
         let mut cache = self.tags.lock().unwrap();
         addrs.map(|a| self.lookup(&mut cache, a)).collect()
+    }
+
+    /// Subscribes to the tags on a cyclic data connection. Returns the
+    /// subscription id and, for each item, its tag index and tag; tags that do
+    /// not parse are in the second list.
+    #[allow(clippy::type_complexity)]
+    pub fn subscribe_cyclic(
+        &self,
+        c: &mut Cyclic,
+        addrs: &[String],
+        cycle: Duration,
+    ) -> Result<(u64, Vec<(usize, Arc<Tag>)>, Vec<(usize, String)>)> {
+        let (mut tags, mut bad) = (Vec::new(), Vec::new());
+        for (i, r) in self.tags_of(addrs.iter().map(|a| a.as_str())).into_iter().enumerate() {
+            match r {
+                Ok(t) => tags.push((i, t)),
+                Err(e) => bad.push((i, e.to_string())),
+            }
+        }
+        let items: Vec<Item> = tags.iter().map(|(_, t)| t.item).collect();
+        Ok((c.subscribe(&items, self.gap, cycle)?, tags, bad))
     }
 
     /// Reports a state change to the hook, if any.

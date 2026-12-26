@@ -2,7 +2,7 @@
 //! `fakecpu`). It decodes ReadVar/WriteVar
 //! items like a CPU, enforces the negotiated PDU, answers SZL (0x0000, 0x0011,
 //! 0x0424), the clock (Userdata group 7), the block functions (group 3: count,
-//! list, info), block upload (jobs 0x1D/0x1E/0x1F) and PLC control (STOP 0x29,
+//! list, info), cyclic data (group 2, when on), block upload (jobs 0x1D/0x1E/0x1F) and PLC control (STOP 0x29,
 //! start 0x28). Long Userdata answers are split into data units of `ud_max`
 //! bytes and sent one per follow-up request. It can simulate a broken link or a
 //! device that ignores writes.
@@ -18,6 +18,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 pub const AREA_INPUTS: u8 = 0x81;
 pub const AREA_FLAGS: u8 = 0x83;
@@ -75,6 +76,16 @@ pub struct State {
     /// true = cold start
     pub starts: Vec<bool>,
     pub follow_ups: usize,
+    /// cyclic data (Userdata group 2) like an S7-300; false: 0x8104
+    pub cyclic: bool,
+    /// cyclic jobs the CPU accepts, then 0xD805
+    pub cyclic_max: usize,
+    /// running cyclic jobs (all connections)
+    pub cyclic_jobs: usize,
+    /// cyclic jobs from this number on send no notifications (0 = all send)
+    pub cyclic_mute_from: u8,
+    /// closes the connection this long after the answer to a subscribe (zero = no)
+    pub cyclic_drop: Duration,
     /// protocol violations seen
     pub errors: Vec<String>,
 }
@@ -89,6 +100,8 @@ impl State {
 struct Shared {
     st: Mutex<State>,
     stop: AtomicBool,
+    /// connection number -> socket, while `handle` runs
+    open: Mutex<HashMap<usize, TcpStream>>,
 }
 
 /// The fake device. Dropping it stops its listeners.
@@ -127,9 +140,17 @@ impl FakeCpu {
             stops: 0,
             starts: Vec::new(),
             follow_ups: 0,
+            cyclic: false,
+            cyclic_max: 31,
+            cyclic_jobs: 0,
+            cyclic_mute_from: 0,
+            cyclic_drop: Duration::ZERO,
             errors: Vec::new(),
         };
-        FakeCpu { sh: Arc::new(Shared { st: Mutex::new(st), stop: AtomicBool::new(false) }), listeners: Mutex::new(Vec::new()) }
+        FakeCpu {
+            sh: Arc::new(Shared { st: Mutex::new(st), stop: AtomicBool::new(false), open: Mutex::default() }),
+            listeners: Mutex::new(Vec::new()),
+        }
     }
 
     /// Locks the state (memory, knobs, counters).
@@ -150,6 +171,11 @@ impl FakeCpu {
         let th = std::thread::Builder::new().name("fakecpu-accept".into()).spawn(move || serve(sh, ln))?;
         self.listeners.lock().unwrap().push((local, th));
         Ok(local.to_string())
+    }
+
+    /// True when the CPU listens on `addr`.
+    pub fn has_addr(&self, addr: &str) -> bool {
+        self.listeners.lock().unwrap().iter().any(|(a, _)| a.to_string() == addr)
     }
 
     /// Stops accepting connections (open connections end when their peer closes).
@@ -208,6 +234,35 @@ impl FakeCpu {
     pub fn set_mem(&self, area: u8, db: u16, off: usize, b: &[u8]) {
         self.lock().mem(area, db)[off..off + b.len()].copy_from_slice(b);
     }
+    /// Cyclic data on (an S7-300) or off, with the number of jobs it accepts.
+    pub fn set_cyclic(&self, on: bool, max_jobs: usize) {
+        let mut s = self.lock();
+        s.cyclic = on;
+        s.cyclic_max = max_jobs;
+    }
+    /// Running cyclic jobs.
+    pub fn cyclic_jobs(&self) -> usize {
+        self.lock().cyclic_jobs
+    }
+    /// Stops the notifications of the cyclic jobs with this number or a higher
+    /// one (0: all send again).
+    pub fn set_cyclic_mute_from(&self, job: u8) {
+        self.lock().cyclic_mute_from = job;
+    }
+    /// Closes the connection this long after the answer to a subscribe.
+    pub fn set_cyclic_drop(&self, d: Duration) {
+        self.lock().cyclic_drop = d;
+    }
+    /// Open client connections.
+    pub fn open_conns(&self) -> usize {
+        self.sh.open.lock().unwrap().len()
+    }
+    /// Closes all client connections.
+    pub fn drop_connections(&self) {
+        for c in self.sh.open.lock().unwrap().values() {
+            let _ = c.shutdown(std::net::Shutdown::Both);
+        }
+    }
     pub fn set_drop_after(&self, n: usize) {
         self.lock().drop_after = n;
     }
@@ -252,13 +307,21 @@ fn serve(sh: Arc<Shared>, ln: TcpListener) {
             return;
         }
         let Ok(conn) = conn else { continue };
-        let first = {
+        let n = {
             let mut s = sh.st.lock().unwrap();
             s.conns += 1;
-            s.conns == 1
+            s.conns
         };
+        if let Ok(c) = conn.try_clone() {
+            sh.open.lock().unwrap().insert(n, c);
+        }
         let sh2 = sh.clone();
-        let _ = std::thread::Builder::new().name("fakecpu-conn".into()).spawn(move || handle(sh2, conn, first));
+        let _ = std::thread::Builder::new().name("fakecpu-conn".into()).spawn(move || {
+            handle(sh2.clone(), conn, n == 1);
+            if let Some(c) = sh2.open.lock().unwrap().remove(&n) {
+                let _ = c.shutdown(std::net::Shutdown::Both);
+            }
+        });
     }
 }
 
@@ -319,6 +382,7 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, first: bool) {
     let mut seq: u8 = 0;
     let mut up: Option<Vec<u8>> = None; // upload in progress
     let mut up_id: u32 = 0;
+    let cyc = CyclicJobs { sh: sh.clone(), jobs: Arc::default() };
     loop {
         let Some(b) = read_msg(&mut conn) else { return };
         if b.len() < 13 {
@@ -349,6 +413,20 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, first: bool) {
                 continue;
             }
             let (payload, err) = match group {
+                0x02 => {
+                    if s7.len() > sh.st.lock().unwrap().pdu as usize {
+                        continue; // like PLCSIM: no answer
+                    }
+                    if conn.write_all(&cyc.request(r, sub, data, &conn)).is_err() {
+                        return;
+                    }
+                    let drop_after = sh.st.lock().unwrap().cyclic_drop;
+                    if sub == 0x01 && !drop_after.is_zero() {
+                        std::thread::sleep(drop_after);
+                        return;
+                    }
+                    continue;
+                }
                 0x07 => {
                     out = clock_reply(&sh, r, sub, data);
                     if conn.write_all(&out).is_err() {
@@ -605,6 +683,98 @@ fn send_unit(r: [u8; 2], hdr: [u8; 2], seq: u8, units: &mut Vec<Vec<u8>>) -> Vec
     d.extend_from_slice(&(u.len() as u16).to_be_bytes());
     d.extend_from_slice(&u);
     reply(0x07, r, &ud_param(hdr[0], hdr[1], seq, !units.is_empty(), 0), &d)
+}
+
+/// The cyclic jobs of one connection; they end with it.
+struct CyclicJobs {
+    sh: Arc<Shared>,
+    /// job number -> running
+    jobs: Arc<Mutex<HashMap<u8, Arc<AtomicBool>>>>,
+}
+
+impl CyclicJobs {
+    /// Answers sub 01 (subscribe) and 04 (unsubscribe) as a CPU 319-3 in
+    /// S7-PLCSIM V5.4 does.
+    fn request(&self, r: [u8; 2], sub: u8, data: &[u8], conn: &TcpStream) -> Vec<u8> {
+        let none = [0x0A, 0, 0, 0];
+        let fail = |err| reply(0x07, r, &ud_param(0x02, sub, 0, false, err), &none);
+        let mut s = self.sh.st.lock().unwrap();
+        let pl = &data[4..];
+        match sub {
+            _ if !s.cyclic => fail(0x8104),
+            0x01 => {
+                let (n, base, factor) = (be16(pl) as usize, pl[2], pl[3]);
+                if base > 2 || !(1..=9).contains(&factor) {
+                    return fail(0xD804);
+                }
+                if s.cyclic_jobs >= s.cyclic_max {
+                    return fail(0xD805);
+                }
+                let mut items = vec![0x04, n as u8];
+                items.extend_from_slice(&pl[4..4 + 12 * n]);
+                let first = cyclic_data(&mut s, &items);
+                if 10 + 12 + first.len() > s.pdu as usize {
+                    return fail(0x8500);
+                }
+                let mut jobs = self.jobs.lock().unwrap();
+                let job = (1..=255u8).find(|j| !jobs.contains_key(j)).expect("free job");
+                s.cyclic_jobs += 1;
+                let on = Arc::new(AtomicBool::new(true));
+                jobs.insert(job, on.clone());
+                let every = Duration::from_millis([100, 1000, 10_000][base as usize] * factor as u64);
+                let (sh, mut out) = (self.sh.clone(), conn.try_clone().expect("clone"));
+                std::thread::spawn(move || {
+                    while !sh.stop.load(Ordering::SeqCst) {
+                        std::thread::sleep(every);
+                        let mut s = sh.st.lock().unwrap();
+                        if !on.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        if s.cyclic_mute_from > 0 && job >= s.cyclic_mute_from {
+                            continue;
+                        }
+                        let d = cyclic_data(&mut s, &items);
+                        drop(s);
+                        let mut p = ud_param(0x02, 0x01, job, false, 0);
+                        p[5] = 0x02; // an indication, not an answer
+                        if out.write_all(&reply(0x07, [0, 0], &p, &d)).is_err() {
+                            return;
+                        }
+                    }
+                });
+                reply(0x07, r, &ud_param(0x02, sub, job, false, 0), &first)
+            }
+            0x04 => match self.jobs.lock().unwrap().remove(&pl[1]) {
+                Some(on) => {
+                    on.store(false, Ordering::SeqCst);
+                    s.cyclic_jobs -= 1;
+                    reply(0x07, r, &ud_param(0x02, sub, pl[1], false, 0), &none)
+                }
+                None => fail(0xD802),
+            },
+            _ => fail(0x8104),
+        }
+    }
+}
+
+impl Drop for CyclicJobs {
+    fn drop(&mut self) {
+        let mut s = self.sh.st.lock().unwrap_or_else(|p| p.into_inner());
+        for (_, on) in self.jobs.lock().unwrap().drain() {
+            on.store(false, Ordering::SeqCst);
+            s.cyclic_jobs -= 1;
+        }
+    }
+}
+
+/// Data part of a cyclic answer: FF 09 <len> <items BE> <data items>.
+fn cyclic_data(s: &mut State, items: &[u8]) -> Vec<u8> {
+    let d = read_items(s, items);
+    let mut out = vec![0xFF, 0x09];
+    out.extend_from_slice(&((d.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(&[0, items[1]]);
+    out.extend(d);
+    out
 }
 
 /// Answers a read-SZL request (data FF 09 0004 <id> <index>).

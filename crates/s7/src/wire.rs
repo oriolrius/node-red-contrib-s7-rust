@@ -438,10 +438,15 @@ impl Conn {
         Ok(cn)
     }
 
-    /// Partner (BSEND/BRCV): sends one S7 message with the next PDU reference.
+    /// Partner (BSEND/BRCV) and cyclic data: sends one S7 message with the next PDU reference.
     pub(crate) fn send_s7(&mut self, rosctr: u8, params: &[u8], data: &[u8]) -> Result<()> {
         self.pdu_ref = self.pdu_ref.wrapping_add(1);
         self.send_s7_ref(self.pdu_ref, rosctr, params, data)
+    }
+
+    /// The PDU reference of the last message sent with `send_s7`.
+    pub(crate) fn last_ref(&self) -> u16 {
+        self.pdu_ref
     }
 
     /// Partner: sends one S7 message with a given PDU reference (an answer
@@ -455,7 +460,7 @@ impl Conn {
         self.write_all(&msg, deadline)
     }
 
-    /// Partner: waits up to `wait` for the next S7 message (no request
+    /// Partner and cyclic data: waits up to `wait` for the next S7 message (no request
     /// sent): Ok(None) on timeout before the first byte; the frame (COTP +
     /// S7) otherwise.
     pub(crate) fn recv_s7(&mut self, wait: Duration) -> Result<Option<Vec<u8>>> {
