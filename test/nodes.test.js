@@ -39,7 +39,7 @@ function until(cond, ms = 5000) {
 // A flow: one endpoint, the given nodes, and one helper node "out-<id>" behind each.
 // load.got[id] collects every message of node id from the start (watch nodes send
 // their first values as soon as the subscription starts).
-async function load(ep, nodes, credentials) {
+async function load(ep, nodes, credentials, state = 'connected') {
   const flow = [{ id: 'ep', type: 's7rs-endpoint', timeout: 2000, ...ep }];
   for (const n of nodes) {
     flow.push({ endpoint: 'ep', wires: [[`out-${n.id}`]], ...n });
@@ -53,7 +53,7 @@ async function load(ep, nodes, credentials) {
   }
   const epNode = helper.getNode('ep');
   await epNode.ready;
-  await until(() => epNode.state.state === 'connected');
+  await until(() => epNode.state.state === state);
   return epNode;
 }
 
@@ -302,6 +302,19 @@ test('S7comm: watch reads cyclically when the cyclic connection dies again and a
   await new Promise((r) => setTimeout(r, 500));
   assert.equal(fakes.fakeS7Counters(addr)[2], 4);
   assert.ok(a.length <= 9, `${a.length} messages`);
+});
+
+// review of #54: no valid tag and no connection: one message per tag, not one per poll
+test('S7comm: watch mode push, offline PLC', async () => {
+  const nodes = [
+    { id: 'wa', type: 's7rs-watch', tags: 'nonsense', mode: 'push', interval: 100, output: 'each' },
+    { id: 'wb', type: 's7rs-watch', tags: 'MB1', mode: 'push', interval: 100, output: 'each' },
+  ];
+  await load({ host: '127.0.0.1', port: 1, cpu: '300', timeout: 300 }, nodes, {}, 'faulted');
+  const [a, b] = [collect('wa'), collect('wb')];
+  await until(() => a.length > 0 && b.length > 0);
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.deepEqual([a.length, b.length, a[0].quality, b[0].quality], [1, 1, 'bad', 'bad']);
 });
 
 test('S7comm: watch reads cyclically when the CPU has no free cyclic job', async () => {

@@ -213,8 +213,9 @@ impl S7Dev {
     /// cyclic data (the values, or the connection error for each tag). It also
     /// shows if the request connection works.
     fn read_all(&self, sub: &mut CyclicSub, tags: &[String]) -> Push {
-        let (out, err) = self.read(tags);
-        sub.told = err.is_some();
+        let (out, _) = self.read(tags);
+        // not from the read error: a list without a valid tag sends no request
+        sub.told = self.ep.client.status().0 != State::Connected;
         Push::Values(out.into_iter().enumerate().collect(), None)
     }
 
