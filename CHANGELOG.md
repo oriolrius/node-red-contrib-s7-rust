@@ -16,10 +16,14 @@ All notable changes to this project are documented here. The format follows
 - Dates and times use the crate `jiff` for the local time zone; the unmaintained `chrono`
   (RUSTSEC-2026-0543) is removed, and `cargo audit` has no ignored advisory any more. Text
   formats, DST rules and the values on the wire stay the same (#37). The differences:
-  - When the variable `TZ` names a zone that does not exist, the local zone is UTC (as in
-    Node.js). Before, it was the zone of `/etc/localtime`.
   - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
-  - From 2038, one second per year is different in 12 zones south of the equator: the first
+  - `TZ` with a POSIX rule that has a change time outside 0–24 h or an offset of 24 h (for
+    example Nuuk, `<-03>3<-02>,M3.5.0/-2,M10.5.0/-1`) is now used. Before, it was ignored and the
+    local zone was the zone of the system.
+  - `TZ` with a `right/` zone (with leap seconds): the DST change is up to 27 seconds late or
+    early, because the leap seconds of the file are not used.
+  - From 2038 (with a POSIX rule in `TZ`: in all years), one second per year is different in 12
+    zones south of the equator: the first
     second of the hour that DST skips, a local time that does not exist. It now follows the same
     rule as before 2038 and as in all other zones: it is the instant of the change.
     - Australia (with Lord Howe, Macquarie and Norfolk Island) and New Zealand (with Chatham):

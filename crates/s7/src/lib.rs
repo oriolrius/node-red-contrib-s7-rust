@@ -17,6 +17,7 @@ pub mod endpoint;
 pub mod error;
 #[cfg(any(test, feature = "fakecpu"))]
 pub mod fakecpu;
+mod hostzone;
 pub mod log;
 pub mod metrics;
 pub mod nodes7addr;

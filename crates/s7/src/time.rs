@@ -8,6 +8,8 @@ pub use jiff::SignedDuration;
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use jiff::Timestamp;
 
+use crate::hostzone::host_zone;
+
 const DAY: i64 = 86_400;
 /// The Gregorian calendar, and the DST rules of a zone, repeat after 400 years.
 const CYCLE: i64 = 146_097 * DAY;
@@ -155,7 +157,7 @@ impl Time {
 
     /// The same instant in the host's local zone.
     pub(crate) fn to_local(self) -> Time {
-        self.with_offset(local_offset(&TimeZone::system(), self.secs))
+        self.with_offset(local_offset(&host_zone(), self.secs))
     }
 
     /// Takes the UTC fields of `self` as wall-clock fields at a UTC offset.
@@ -165,7 +167,7 @@ impl Time {
 
     /// Takes the UTC fields of `self` as wall-clock fields of the host's local zone.
     pub(crate) fn wall_in_local(&self) -> Time {
-        let (secs, offset) = resolve_local(&TimeZone::system(), self.secs);
+        let (secs, offset) = resolve_local(&host_zone(), self.secs);
         Time { secs, nanos: self.nanos, offset }
     }
 
