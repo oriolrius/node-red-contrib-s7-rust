@@ -19,8 +19,6 @@ All notable changes to this project are documented here. The format follows
   - When the variable `TZ` names a zone that does not exist, the local zone is UTC (as in
     Node.js). Before, it was the zone of `/etc/localtime`.
   - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
-  - A local time before 1901 can show another offset in the clock actions (Madrid: `-00:14`, was
-    `-00:15`).
   - From 2038, one second per year is different in 12 zones south of the equator: the first
     second of the hour that DST skips, a local time that does not exist. It now follows the same
     rule as before 2038 and as in all other zones: it is the instant of the change.

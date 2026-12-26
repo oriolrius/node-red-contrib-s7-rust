@@ -553,9 +553,15 @@ pub fn fmt_rfc3339_nano(t: &Time) -> String {
     format!("{}{}{}", fmt_dt(t, 'T'), frac9(t.nanosecond()), fmt_z(t))
 }
 
-/// RFC 3339 with milliseconds ("YYYY-MM-DDThh:mm:ss.fffZ07:00").
+/// RFC 3339 with milliseconds ("YYYY-MM-DDThh:mm:ss.fffZ07:00"). A year after 9999
+/// has a "+" (ISO 8601), and an offset with seconds is rounded to the minute.
 pub fn fmt_rfc3339_ms(t: &Time) -> String {
-    format!("{}.{:03}{}", fmt_dt(t, 'T'), t.nanosecond() / 1_000_000, fmt_z(t))
+    let plus = if t.date().0 > 9999 { "+" } else { "" };
+    let z = match t.offset() {
+        0 => "Z".to_string(),
+        off => fmt_offset(off + 30 * off.signum()),
+    };
+    format!("{plus}{}.{:03}{z}", fmt_dt(t, 'T'), t.nanosecond() / 1_000_000)
 }
 
 /// RFC 3339, milliseconds only when not zero and a numeric offset also for UTC
@@ -829,6 +835,10 @@ mod tests {
         assert_eq!(fmt_rfc3339_ms(&t), "2026-11-03T21:30:15.120Z");
         assert_eq!(fmt_rfc3339_offset(&t), "2026-11-03T21:30:15.120+00:00");
         assert_eq!(fmt_rfc3339_ms(&t.with_offset(-12_600)), "2026-11-03T18:00:15.120-03:30");
+        // Monrovia until 1972 (-00:44:30), Madrid until 1901 (-00:14:44), garbage year
+        assert_eq!(fmt_rfc3339_ms(&t.with_offset(-2_670)), "2026-11-03T20:45:45.120-00:45");
+        assert_eq!(fmt_rfc3339_ms(&t.with_offset(-884)), "2026-11-03T21:15:31.120-00:15");
+        assert_eq!(fmt_rfc3339_ms(&make_date(15_926, 12, 26, 0, 0, 0, 0, Zone::Utc)), "+15926-12-26T00:00:00.000Z");
         // the block dates of `s7 info` have a numeric offset, not "Z"
         assert_eq!(fmt_rfc3339_offset(&make_date(1984, 1, 1, 0, 0, 0, 0, Zone::Utc)), "1984-01-01T00:00:00+00:00");
     }
