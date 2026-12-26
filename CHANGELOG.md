@@ -21,11 +21,14 @@ All notable changes to this project are documented here. The format follows
   - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
   - A local time before 1901 can show another offset in the clock actions (Madrid: `-00:14`, was
     `-00:15`).
-  - From 2038, in the zones with DST south of the equator (Australia, New Zealand, Chile, Norfolk
-    and Macquarie Island), the first second of the hour that DST skips (for example Sydney,
-    2038-10-03 02:00:00) follows the same rule as before 2038 and as in all other zones: it is
-    the instant of the change. Before, it moved one DST step (one hour; Lord Howe Island: 30
-    minutes) back.
+  - From 2038, one second per year is different in 12 zones south of the equator: the first
+    second of the hour that DST skips, a local time that does not exist. It now follows the same
+    rule as before 2038 and as in all other zones: it is the instant of the change.
+    - Australia (with Lord Howe, Macquarie and Norfolk Island) and New Zealand (with Chatham):
+      before, it was an earlier instant. DT and DTL writes of exactly this local time have other
+      bytes. Example: Sydney, 2038-10-03 02:00:00 is written as 03:00:00, before as 01:00:00.
+    - Chile (Santiago, Easter Island): the instant and the bytes are the same; only the text
+      shows the offset before the change (00:00 -04:00, before 01:00 -03:00).
 - Rust crate `s7`: the types `s7::Time` and `s7::SignedDuration` replace `chrono::DateTime` and
   `chrono::TimeDelta` in the public functions; `Zone::Fixed` has the offset in seconds.
 

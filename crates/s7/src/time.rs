@@ -280,6 +280,12 @@ mod tests {
             assert_eq!(local(&sydney, at(y, 10, d, 2, 30)), (1, 30, 36_000));
             assert_eq!(local(&sydney, at(y, 10, d, 3, 0)), (3, 0, 39_600));
         }
+        // Chatham Islands: the change is at 02:45
+        let chatham = zone("<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45");
+        assert_eq!(local(&chatham, at(2038, 9, 26, 2, 44)), (2, 44, 45_900));
+        assert_eq!(local(&chatham, at(2038, 9, 26, 2, 45)), (2, 45, 45_900));
+        assert_eq!(local(&chatham, at(2038, 9, 26, 3, 0)), (2, 0, 45_900));
+        assert_eq!(local(&chatham, at(2038, 9, 26, 3, 45)), (3, 45, 49_500));
         let ny = zone("EST5EDT,M3.2.0,M11.1.0");
         assert_eq!(local(&ny, at(2026, 3, 8, 2, 0)), (2, 0, -5 * 3600));
         assert_eq!(local(&ny, at(2026, 3, 8, 2, 30)), (3, 30, -4 * 3600));
