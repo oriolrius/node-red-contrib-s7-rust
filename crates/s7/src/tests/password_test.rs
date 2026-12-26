@@ -1,5 +1,6 @@
 //! Password of the protection level against the fake CPU.
 
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,8 +29,8 @@ fn password_bytes() {
     }
     // never in a debug text
     assert!(!format!("{:?} {:?}", config("300", "s7test"), dial_options(&config("400", "s7test")).unwrap().0).contains("s7test"));
-    // the S7-1200/1500 do not have this service: a stored password must not stop the connection
-    for (cpu, used) in [("300", true), ("400", true), ("", true), ("1500", false), ("1200", false), ("logo", false)] {
+    // the other families do not have this service (and without a family it is not known): a stored password must not stop the connection
+    for (cpu, used) in [("300", true), ("400", true), ("", false), ("1500", false), ("1200", false), ("logo", false)] {
         assert_eq!(!dial_options(&config(cpu, "s7test")).unwrap().0.password.is_empty(), used, "{cpu}");
     }
 }
@@ -71,6 +72,34 @@ fn password_refused() {
     }
     // one attempt only, the next one after PASSWORD_RETRY
     assert_eq!((f.logins(), f.conns()), (vec![false], 1));
+}
+
+// review of #56: a connection that started before the refusal and fails after it
+// must not end the wait
+#[test]
+fn password_refused_with_another_connection() {
+    let (f, addr) = start_fake(240);
+    f.set_password(&unhex(MASKED));
+    // the first connection gets no answer, the next ones go to the fake CPU
+    let ln = TcpListener::bind("127.0.0.1:0").unwrap();
+    let c = Client::new(DialOptions { password: "other".into(), ..opts(&ln.local_addr().unwrap().to_string()) }).with_attempts(1);
+    std::thread::scope(|s| {
+        let main = s.spawn(|| c.run(|_| Ok(())).unwrap_err());
+        let (held, _) = ln.accept().unwrap();
+        let extra = s.spawn(|| Cyclic::open(&c).err().unwrap());
+        let (mut a, _) = ln.accept().unwrap();
+        let mut b = TcpStream::connect(&addr).unwrap();
+        let (mut a2, mut b2) = (a.try_clone().unwrap(), b.try_clone().unwrap());
+        s.spawn(move || std::io::copy(&mut a, &mut b).and(b.shutdown(Shutdown::Write)));
+        s.spawn(move || std::io::copy(&mut b2, &mut a2));
+        assert_eq!(extra.join().unwrap().userdata_code(), Some(0xD602));
+        drop(held);
+        assert!(main.join().unwrap().retryable());
+    });
+    ln.set_nonblocking(true).unwrap();
+    assert_eq!(c.run(|_| Ok(())).unwrap_err().userdata_code(), Some(0xD602));
+    assert!(ln.accept().is_err(), "a new connection before PASSWORD_RETRY");
+    assert_eq!(f.logins(), [false]);
 }
 
 #[test]

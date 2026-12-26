@@ -176,9 +176,11 @@ impl Client {
             }
         }
         let r = Conn::dial(o);
-        // only the password gives a Userdata error while the connection opens
-        let refused = r.as_ref().err().filter(|e| e.userdata_code().is_some());
-        *self.refused.lock().unwrap() = refused.map(|e| (Instant::now(), e.clone()));
+        // Only the password gives a Userdata error while the connection opens. Another
+        // result does not end the wait: it can be a connection that started before the refusal.
+        if let Some(e) = r.as_ref().err().filter(|e| e.userdata_code().is_some()) {
+            *self.refused.lock().unwrap() = Some((Instant::now(), e.clone()));
+        }
         r
     }
 

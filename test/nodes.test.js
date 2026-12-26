@@ -351,8 +351,11 @@ test('S7comm: password of the protection level (S7-300 fake)', async () => {
   await assert.rejects(ask('r', {}), /password not correct/);
   assert.deepEqual(fakes.fakeS7Logins(t.addr), [false]); // not one login for each request
   await helper.unload();
-  // a password that stays in the credentials of another family is not sent
+  // a password that stays in the credentials of another family (or no family) is not sent
   t = await start('s7test', '1500');
+  assert.deepEqual(fakes.fakeS7Logins(t.addr), []);
+  await helper.unload();
+  t = await start('longer than 8 characters', '');
   assert.deepEqual(fakes.fakeS7Logins(t.addr), []);
 });
 
