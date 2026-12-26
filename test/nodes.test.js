@@ -284,6 +284,26 @@ test('S7comm: watch with cyclic data (S7-300 fake)', async () => {
   await until(() => jobs() === 0);
 });
 
+// review of #54: a connection that dies soon after each start must not make a reconnect storm
+test('S7comm: watch reads cyclically when the cyclic connection dies again and again', async () => {
+  const addr = fakes.startFakeS7(240, null, 31);
+  const [host, port] = addr.split(':');
+  fakes.fakeS7CyclicDrop(addr, 20);
+  await load({ host, port, cpu: '300' }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'wa', type: 's7rs-watch', tags: 'MB1', mode: 'push', interval: 100, output: 'each' },
+  ]);
+  const a = collect('wa');
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(fakes.fakeS7Counters(addr)[2], 2); // requests, one attempt for cyclic data
+  await until(() => fakes.fakeS7Counters(addr)[2] === 4, 10000); // three attempts, then reads
+  await ask('w', { topic: 'MB1', payload: 3 });
+  await until(() => a.at(-1).payload === 3);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(fakes.fakeS7Counters(addr)[2], 4);
+  assert.ok(a.length <= 9, `${a.length} messages`);
+});
+
 test('S7comm: watch reads cyclically when the CPU has no free cyclic job', async () => {
   const addr = fakes.startFakeS7(240, null, 1);
   const [host, port] = addr.split(':');

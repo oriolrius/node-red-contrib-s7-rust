@@ -310,11 +310,23 @@ impl Cyclic {
     }
 
     /// The next changes of a subscription; None when nothing changed in the
-    /// wait time. Err = the connection is dead, or the CPU sends nothing any
-    /// more (three periods and the request timeout without a notification).
+    /// wait time. Err = the connection is dead, or a job sends nothing any more
+    /// (three periods and the request timeout without a notification).
     pub fn next(&mut self, id: u64, wait: Duration) -> Result<Option<Changes>> {
         let until = Instant::now() + wait;
         loop {
+            // First everything that is already here: the age of a job counts only
+            // when there is nothing more to read (the caller can come late).
+            for n in 0.. {
+                let Some(f) = self.conn.recv_s7(Duration::ZERO)? else {
+                    self.check_age(id)?;
+                    break;
+                };
+                self.route(&f)?;
+                if n >= MAX_QUEUE {
+                    break;
+                }
+            }
             if self.sub(id)?.split {
                 self.stop_jobs(id)?;
                 self.start_jobs(id, -1)?;
@@ -323,18 +335,25 @@ impl Cyclic {
                 return Ok(Some(ch));
             }
             let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(None);
+            }
             if let Some(f) = self.conn.recv_s7(left)? {
                 self.route(&f)?;
-                if Instant::now() < until || !self.sub(id)?.queue.is_empty() {
-                    continue;
-                }
             }
-            let max = period(self.sub(id)?.cycle).2 * 3 + self.conn.timeout();
-            if self.sub(id)?.jobs.values().any(|j| j.last_rx.elapsed() > max) {
-                return Err(io(format!("no cyclic data for {} ms", max.as_millis())));
-            }
-            return Ok(None);
         }
+    }
+
+    /// Err when a job of the subscription is silent for too long, also when its
+    /// other jobs still send.
+    fn check_age(&mut self, id: u64) -> Result<()> {
+        let timeout = self.conn.timeout();
+        let s = self.sub(id)?;
+        let max = period(s.cycle).2 * 3 + timeout;
+        if s.jobs.values().any(|j| j.last_rx.elapsed() > max) {
+            return Err(io(format!("no cyclic data for {} ms", max.as_millis())));
+        }
+        Ok(())
     }
 
     fn sub(&mut self, id: u64) -> Result<&mut Sub> {

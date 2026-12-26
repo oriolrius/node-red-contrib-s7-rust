@@ -900,6 +900,13 @@ mod fakes {
         with_s7(&addr, |f| vec![f.cyclic_jobs() as u32, f.reqs() as u32, f.conns() as u32]).unwrap_or_default()
     }
 
+    /// The fake classic CPU at `addr` closes the connection `ms` after each
+    /// answer to a cyclic data subscribe (0: no).
+    #[napi]
+    pub fn fake_s7_cyclic_drop(addr: String, ms: u32) {
+        with_s7(&addr, |f| f.set_cyclic_drop(std::time::Duration::from_millis(ms as u64)));
+    }
+
     /// Closes every client connection of the fake classic CPU at `addr`.
     #[napi]
     pub fn fake_s7_drop_connections(addr: String) {

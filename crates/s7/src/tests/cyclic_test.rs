@@ -104,7 +104,7 @@ fn cyclic_refused_and_lost() {
     let id = c.subscribe(&items[..1], 5, FAST).unwrap();
     wait(&mut c, id);
     // the CPU sends nothing any more, the TCP connection stays open
-    f.set_cyclic_mute(true);
+    f.set_cyclic_mute_from(1);
     let t = Instant::now();
     let e = loop {
         match c.next(id, Duration::from_millis(50)) {
@@ -116,4 +116,62 @@ fn cyclic_refused_and_lost() {
     // a CPU without the service
     f.set_cyclic(false, 0);
     assert_eq!(c.subscribe(&items[..1], 5, FAST).unwrap_err().userdata_code(), Some(0x8104));
+}
+
+// review of #54: one job is silent while another one of the same subscription sends changes
+#[test]
+fn cyclic_one_silent_job() {
+    let (mut c, f) = cyclic(240, 31);
+    let items = [Item::bytes(AREA_DB, 1, 0, 150), Item::bytes(AREA_DB, 1, 500, 150)];
+    let id = c.subscribe(&items, 5, FAST).unwrap();
+    assert_eq!(f.cyclic_jobs(), 2);
+    f.set_cyclic_mute_from(2);
+    let t = Instant::now();
+    for n in 1u8.. {
+        f.set_mem(AREA_DB, 1, 0, &[n]);
+        std::thread::sleep(Duration::from_millis(105));
+        if let Err(e) = c.next(id, Duration::from_millis(10)) {
+            assert!(e.to_string().contains("no cyclic data"), "{e}");
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(2), "the silent job was not noticed");
+    }
+    assert!(t.elapsed() >= Duration::from_millis(600));
+}
+
+// a caller that comes late finds the notifications in the socket: not an error
+#[test]
+fn cyclic_late_caller() {
+    let (mut c, f) = cyclic(240, 31);
+    let id = c.subscribe(&[Item::bytes(AREA_FLAGS, 0, 0, 1)], 5, FAST).unwrap();
+    wait(&mut c, id);
+    f.set_mem(AREA_FLAGS, 0, 0, &[1]);
+    std::thread::sleep(Duration::from_millis(900));
+    assert_eq!(c.next(id, Duration::ZERO).unwrap(), Some(vec![(0, Ok(vec![1]))]));
+}
+
+// review of #54: the fake CPU keeps no socket of an ended connection
+#[test]
+fn fake_cpu_closes_its_sockets() {
+    use std::io::Read;
+    let (f, addr) = start_fake(240);
+    let none_open = || {
+        let t = Instant::now();
+        while f.open_conns() > 0 && t.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        f.open_conns()
+    };
+    for _ in 0..20 {
+        let c = Client::new(opts(&addr));
+        c.run(|_| Ok(())).unwrap();
+        c.close();
+    }
+    assert_eq!(none_open(), 0);
+    // the fake ends the connection: the client sees EOF, not a timeout
+    let mut s = std::net::TcpStream::connect(&addr).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    std::io::Write::write_all(&mut s, &[3, 0, 0, 7, 2, 0xF0, 0x80]).unwrap(); // not a connect request
+    assert_eq!(s.read(&mut [0u8; 8]).unwrap(), 0);
+    assert_eq!(none_open(), 0);
 }

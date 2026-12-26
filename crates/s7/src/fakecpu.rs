@@ -82,8 +82,10 @@ pub struct State {
     pub cyclic_max: usize,
     /// running cyclic jobs (all connections)
     pub cyclic_jobs: usize,
-    /// the CPU sends no notifications (a dead link)
-    pub cyclic_mute: bool,
+    /// cyclic jobs from this number on send no notifications (0 = all send)
+    pub cyclic_mute_from: u8,
+    /// closes the connection this long after the answer to a subscribe (zero = no)
+    pub cyclic_drop: Duration,
     /// protocol violations seen
     pub errors: Vec<String>,
 }
@@ -98,7 +100,8 @@ impl State {
 struct Shared {
     st: Mutex<State>,
     stop: AtomicBool,
-    open: Mutex<Vec<TcpStream>>,
+    /// connection number -> socket, while `handle` runs
+    open: Mutex<HashMap<usize, TcpStream>>,
 }
 
 /// The fake device. Dropping it stops its listeners.
@@ -140,11 +143,12 @@ impl FakeCpu {
             cyclic: false,
             cyclic_max: 31,
             cyclic_jobs: 0,
-            cyclic_mute: false,
+            cyclic_mute_from: 0,
+            cyclic_drop: Duration::ZERO,
             errors: Vec::new(),
         };
         FakeCpu {
-            sh: Arc::new(Shared { st: Mutex::new(st), stop: AtomicBool::new(false), open: Mutex::new(Vec::new()) }),
+            sh: Arc::new(Shared { st: Mutex::new(st), stop: AtomicBool::new(false), open: Mutex::default() }),
             listeners: Mutex::new(Vec::new()),
         }
     }
@@ -240,13 +244,22 @@ impl FakeCpu {
     pub fn cyclic_jobs(&self) -> usize {
         self.lock().cyclic_jobs
     }
-    /// Stops (or continues) the notifications of the cyclic jobs.
-    pub fn set_cyclic_mute(&self, v: bool) {
-        self.lock().cyclic_mute = v;
+    /// Stops the notifications of the cyclic jobs with this number or a higher
+    /// one (0: all send again).
+    pub fn set_cyclic_mute_from(&self, job: u8) {
+        self.lock().cyclic_mute_from = job;
+    }
+    /// Closes the connection this long after the answer to a subscribe.
+    pub fn set_cyclic_drop(&self, d: Duration) {
+        self.lock().cyclic_drop = d;
+    }
+    /// Open client connections.
+    pub fn open_conns(&self) -> usize {
+        self.sh.open.lock().unwrap().len()
     }
     /// Closes all client connections.
     pub fn drop_connections(&self) {
-        for c in self.sh.open.lock().unwrap().drain(..) {
+        for c in self.sh.open.lock().unwrap().values() {
             let _ = c.shutdown(std::net::Shutdown::Both);
         }
     }
@@ -294,16 +307,21 @@ fn serve(sh: Arc<Shared>, ln: TcpListener) {
             return;
         }
         let Ok(conn) = conn else { continue };
-        if let Ok(c) = conn.try_clone() {
-            sh.open.lock().unwrap().push(c);
-        }
-        let first = {
+        let n = {
             let mut s = sh.st.lock().unwrap();
             s.conns += 1;
-            s.conns == 1
+            s.conns
         };
+        if let Ok(c) = conn.try_clone() {
+            sh.open.lock().unwrap().insert(n, c);
+        }
         let sh2 = sh.clone();
-        let _ = std::thread::Builder::new().name("fakecpu-conn".into()).spawn(move || handle(sh2, conn, first));
+        let _ = std::thread::Builder::new().name("fakecpu-conn".into()).spawn(move || {
+            handle(sh2.clone(), conn, n == 1);
+            if let Some(c) = sh2.open.lock().unwrap().remove(&n) {
+                let _ = c.shutdown(std::net::Shutdown::Both);
+            }
+        });
     }
 }
 
@@ -400,6 +418,11 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, first: bool) {
                         continue; // like PLCSIM: no answer
                     }
                     if conn.write_all(&cyc.request(r, sub, data, &conn)).is_err() {
+                        return;
+                    }
+                    let drop_after = sh.st.lock().unwrap().cyclic_drop;
+                    if sub == 0x01 && !drop_after.is_zero() {
+                        std::thread::sleep(drop_after);
                         return;
                     }
                     continue;
@@ -707,7 +730,7 @@ impl CyclicJobs {
                         if !on.load(Ordering::SeqCst) {
                             return;
                         }
-                        if s.cyclic_mute {
+                        if s.cyclic_mute_from > 0 && job >= s.cyclic_mute_from {
                             continue;
                         }
                         let d = cyclic_data(&mut s, &items);
