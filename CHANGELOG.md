@@ -34,6 +34,12 @@ All notable changes to this project are documented here. The format follows
 - Rust crate `s7`: the types `s7::Time` and `s7::SignedDuration` replace `chrono::DateTime` and
   `chrono::TimeDelta` in the public functions; `Zone::Fixed` has the offset in seconds.
 
+### Fixed
+
+- `clock` and `syncClock` read the correct year when the PLC leaves garbage in the century byte
+  of the clock record. With S7-PLCSIM V5.4 the year was 15926 instead of 2026, so `syncClock`
+  set the clock on every call, also when the offset was below the threshold.
+
 ## [1.4.1] - 2026-11-17
 
 ### Fixed
