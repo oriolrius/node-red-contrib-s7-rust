@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `serde_json` 1.0.157 fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
+  Yanked versions of `serde` and `pin-project-lite` are replaced.
+
 ## [1.4.1] - 2026-11-17
 
 ### Fixed
