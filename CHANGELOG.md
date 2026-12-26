@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-26
+
 ### Security
 
 - `serde_json` 1.0.157 fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659.
@@ -31,6 +33,9 @@ All notable changes to this project are documented here. The format follows
       bytes. Example: Sydney, 2038-10-03 02:00:00 is written as 03:00:00, before as 01:00:00.
     - Chile (Santiago, Easter Island): the instant and the bytes are the same; only the text
       shows the offset before the change (00:00 -04:00, before 01:00 -03:00).
+- `rustls` 0.23.49: TLS connections (S7CommPlus) offer the key exchange P-384 first, before
+  X25519. A PLC that wants another one asks for it, which costs one more round trip when the
+  connection opens. `napi` 3.18.0, `socket2` 0.6.7 and other crates are updated.
 - Rust crate `s7`: the types `s7::Time` and `s7::SignedDuration` replace `chrono::DateTime` and
   `chrono::TimeDelta` in the public functions; `Zone::Fixed` has the offset in seconds.
 
@@ -320,7 +325,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.2...HEAD
+[1.4.2]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.2.2...v1.3.0
