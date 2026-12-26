@@ -136,20 +136,35 @@ impl Client {
         self.max_pdu.load(Ordering::Relaxed)
     }
 
+    /// The dial options with the frame trace of the log.
+    fn traced_opts(&self) -> DialOptions {
+        let mut o = self.opts.clone();
+        let lg = self.log.clone();
+        let user_trace = o.trace.take();
+        o.trace = Some(Arc::new(move |dir: &str, f: &[u8]| {
+            if lg.enabled(Level::Trace) {
+                lg.trace("frame", &[("dir", dir.to_string()), ("hex", hex_spaced(f))]);
+            }
+            if let Some(t) = &user_trace {
+                t(dir, f);
+            }
+        }));
+        o
+    }
+
+    /// A second connection to the same PLC, apart from the request connection
+    /// (cyclic data). One attempt; the caller owns it.
+    pub(crate) fn dial_extra(&self) -> Result<Conn> {
+        if self.is_cancelled() {
+            return Err(Error::Io("connection closed".into()));
+        }
+        Conn::dial(&self.traced_opts())
+    }
+
     fn ensure<'a>(&self, inner: &'a mut Inner) -> Result<&'a mut Conn> {
         if inner.conn.is_none() {
             self.set_state(inner, State::Connecting, String::new());
-            let mut o = self.opts.clone();
-            let lg = self.log.clone();
-            let user_trace = o.trace.take();
-            o.trace = Some(Arc::new(move |dir: &str, f: &[u8]| {
-                if lg.enabled(Level::Trace) {
-                    lg.trace("frame", &[("dir", dir.to_string()), ("hex", hex_spaced(f))]);
-                }
-                if let Some(t) = &user_trace {
-                    t(dir, f);
-                }
-            }));
+            let mut o = self.traced_opts();
             let stats = self.stats.clone();
             let lg = self.log.clone();
             let addr = self.opts.addr.clone();

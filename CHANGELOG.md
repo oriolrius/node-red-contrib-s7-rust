@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `s7 watch`, mode "PLC subscription", with an S7-300/400 (S7comm cyclic data): the PLC sends the
+  values at the period of the node, without read requests. All watch nodes of an endpoint share
+  one more connection. When the CPU does not have the service (S7-1200/1500) or has no free cyclic
+  job, the node reads cyclically and logs a warning. Before, this mode always read cyclically with
+  S7comm.
+- Rust crate `s7`: module `cyclic` (`Cyclic`).
+
 ## [1.4.2] - 2026-12-26
 
 ### Security

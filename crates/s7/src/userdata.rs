@@ -5,6 +5,7 @@ use crate::log::hex_spaced;
 use crate::wire::{Conn, OwnedReply};
 
 /// Userdata function groups (param byte 5, low nibble) [std].
+pub const GROUP_CYCLIC: u8 = 0x02; // cyclic data (S7-300/400)
 pub const GROUP_BLOCK: u8 = 0x03; // block functions: list, list of type, block info
 pub const GROUP_CPU: u8 = 0x04; // CPU functions: read SZL, …
 pub const GROUP_TIME: u8 = 0x07; // clock

@@ -246,6 +246,60 @@ test('S7comm: watch mode push falls back to cyclic reads', async () => {
   await until(() => watched.some((m) => m.payload === 9));
 });
 
+test('S7comm: watch with cyclic data (S7-300 fake)', async () => {
+  const addr = fakes.startFakeS7(240, null, 31);
+  const [host, port] = addr.split(':');
+  const [jobs, reqs, conns] = [0, 1, 2].map((i) => () => fakes.fakeS7Counters(addr)[i]);
+  await load({ host, port, cpu: '300' }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'wa', type: 's7rs-watch', tags: 'MW60:int\nM62.1\nDB99.DBW0\nnonsense', mode: 'push', interval: 100, output: 'each' },
+    { id: 'wb', type: 's7rs-watch', tags: 'MB70', mode: 'push', interval: 100, output: 'object' },
+  ]);
+  const a = collect('wa');
+  const b = collect('wb');
+  await until(() => a.length === 4 && b.length === 1);
+  assert.deepEqual(a.map((m) => [m.topic, m.payload, m.quality]), [
+    ['MW60:int', 0, 'good'],
+    ['M62.1', false, 'good'],
+    ['DB99.DBW0', null, 'bad'],
+    ['nonsense', null, 'bad'],
+  ]);
+  assert.equal(jobs(), 2);
+  assert.equal(conns(), 2); // requests, and one connection for all cyclic data
+  await ask('w', { topic: 'MW60:int', payload: 9 });
+  await until(() => a.length === 5);
+  assert.deepEqual([a[4].topic, a[4].payload], ['MW60:int', 9]);
+  // no read requests: the CPU sends the values
+  const before = reqs();
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(reqs(), before);
+  assert.equal(b.length, 1);
+  // the PLC goes away and comes back: the nodes subscribe again
+  fakes.fakeS7DropConnections(addr);
+  await ask('w', { topic: 'MB70', payload: 5 });
+  await until(() => b.at(-1).payload.MB70 === 5 && jobs() === 2, 10000);
+  await ask('w', { topic: 'M62.1', payload: true });
+  await until(() => a.some((m) => m.topic === 'M62.1' && m.payload === true));
+  await helper.unload();
+  await until(() => jobs() === 0);
+});
+
+test('S7comm: watch reads cyclically when the CPU has no free cyclic job', async () => {
+  const addr = fakes.startFakeS7(240, null, 1);
+  const [host, port] = addr.split(':');
+  await load({ host, port, cpu: '300' }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'wa', type: 's7rs-watch', tags: 'MB1', mode: 'push', interval: 100, output: 'each' },
+    { id: 'wb', type: 's7rs-watch', tags: 'MB2', mode: 'push', interval: 100, output: 'each' },
+  ]);
+  const [a, b] = [collect('wa'), collect('wb')];
+  await until(() => a.length === 1 && b.length === 1);
+  assert.equal(fakes.fakeS7Counters(addr)[0], 1);
+  await ask('w', { topic: 'MB1', payload: 3 });
+  await ask('w', { topic: 'MB2', payload: 4 });
+  await until(() => a.at(-1).payload === 3 && b.at(-1).payload === 4);
+});
+
 test('S7CommPlus: s7 alarms (FW V4 fake)', async () => {
   const addr = fakes.startFakeS7Plus(false, true);
   const [host, port] = addr.split(':');

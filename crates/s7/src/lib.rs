@@ -13,6 +13,7 @@ pub mod client;
 pub mod clock;
 pub mod control;
 pub mod cpu;
+pub mod cyclic;
 pub mod endpoint;
 pub mod error;
 #[cfg(any(test, feature = "fakecpu"))]
@@ -54,7 +55,12 @@ pub mod fuzzing {
         if r.rosctr == 0x03 && param.len() >= 2 && param[0] == 0x04 {
             let _ = parse_read_data(data, param[1] as usize, |_, _| {});
         }
-        let _ = crate::userdata::parse_userdata(&OwnedReply { rosctr: r.rosctr, param: param.to_vec(), data: data.to_vec() });
+        if let Ok(u) = crate::userdata::parse_userdata(&OwnedReply { rosctr: r.rosctr, param: param.to_vec(), data: data.to_vec() }) {
+            // the notifications of cyclic data
+            if let Some(n) = u.payload.get(..2) {
+                let _ = crate::cyclic::parse_payload(&u.payload, u16::from_be_bytes([n[0], n[1]]) as usize);
+            }
+        }
     }
 
     /// A tag in the three address syntaxes, then its value decoded from `data`.
@@ -83,6 +89,7 @@ pub use blocks::{
 };
 pub use client::{Client, State};
 pub use cpu::{parse_family, parse_tsap, Family, FamilyInfo, FAMILIES};
+pub use cyclic::Cyclic;
 pub use endpoint::{DataEvent, Endpoint, EndpointConfig, OpenInfo, StatusInfo, Subscription, Supervisor, TagValue};
 pub use error::{Error, Result};
 pub use log::{Level, Log, LogSink};
@@ -93,7 +100,7 @@ pub use szl::{component_name, szl_name, OrderInfo};
 pub use textfmt::Zone;
 pub use time::{SignedDuration, Time};
 pub use types::{decode, encode, native, s5time_to_ms, Native, Type};
-pub use userdata::{GROUP_BLOCK, GROUP_CPU, GROUP_TIME};
+pub use userdata::{GROUP_BLOCK, GROUP_CPU, GROUP_CYCLIC, GROUP_TIME};
 pub use value::Val;
 pub use verify::{VerifyItem, WriteReport};
 pub use wire::{

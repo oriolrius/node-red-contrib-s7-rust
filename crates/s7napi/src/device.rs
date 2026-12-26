@@ -1,6 +1,7 @@
 //! One PLC connection behind a protocol-neutral interface, and the classic
 //! S7comm implementation (crate `s7`).
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -8,7 +9,7 @@ use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use serde_json::{json, Value as J};
 
 use s7::textfmt::{fmt_rfc3339_ms, fmt_rfc3339_offset, parse_rfc3339_strict};
-use s7::{parse_block_type, szl_name, Endpoint, EndpointConfig, SignedDuration, State, Time, Val, Zone};
+use s7::{parse_block_type, szl_name, Cyclic, Endpoint, EndpointConfig, SignedDuration, State, Time, Val, Zone};
 
 use crate::{LogFn, OpenParams, OpenResult, StatusFn};
 
@@ -26,7 +27,7 @@ impl Out {
     }
 }
 
-/// One poll of a PLC subscription (S7CommPlus).
+/// One poll of a PLC subscription (S7CommPlus, or cyclic data of an S7-300/400).
 pub enum Push {
     /// Values that changed (index in the tag list, value) and the PLC
     /// timestamp of the notification (RFC 3339), when the PLC sends one.
@@ -72,7 +73,7 @@ pub trait Device: Send + Sync {
     /// (again after a reconnect); its first result holds every value. Err =
     /// no PLC subscription (the caller reads the tags cyclically instead).
     fn push_poll(&self, _sub: &str, _tags: &[String], _cycle_ms: u32, _wait: Duration) -> Result<Push, String> {
-        Err("PLC subscriptions need S7CommPlus".into())
+        Err("no PLC subscriptions with this protocol".into())
     }
     /// Deletes the PLC subscription `sub` (if any).
     fn push_close(&self, _sub: &str) {}
@@ -118,7 +119,41 @@ pub fn emit_log(log: &Option<LogFn>, conn: &str, level: &str, msg: String) {
 pub struct S7Dev {
     ep: Arc<Endpoint>,
     last_try: Mutex<Option<Instant>>,
+    cyclic: Mutex<CyclicState>,
+    log: Option<LogFn>,
 }
+
+/// Cyclic data (S7-300/400) of the `s7 watch` nodes in push mode: one more
+/// connection for all of them.
+#[derive(Default)]
+struct CyclicState {
+    conn: Option<Cyclic>,
+    /// Number of the connection: a subscription belongs to one connection.
+    generation: u64,
+    /// By subscription key.
+    subs: HashMap<String, CyclicSub>,
+}
+
+#[derive(Default)]
+struct CyclicSub {
+    /// Connection number and subscription id, when it runs.
+    live: Option<(u64, u64)>,
+    /// Item index -> tag index and tag.
+    tags: Vec<(usize, Arc<s7::Tag>)>,
+    /// Tags that do not parse: sent with the first values.
+    pending: Vec<(usize, Out)>,
+    /// The receiver knows that there is no connection.
+    told: bool,
+    fails: u32,
+    retry_at: Option<Instant>,
+}
+
+/// How long one cyclic data poll holds the connection thread: short, the other
+/// nodes of the endpoint read and write on it.
+const CYCLIC_WAIT: Duration = Duration::from_millis(10);
+/// Failed attempts in a row before the tags are read cyclically for good.
+const CYCLIC_TRIES: u32 = 3;
+const CYCLIC_RETRY: Duration = Duration::from_secs(2);
 
 impl S7Dev {
     fn open(p: OpenParams, status: StatusFn, log: Option<LogFn>) -> Result<(Arc<dyn Device>, OpenResult), String> {
@@ -162,13 +197,23 @@ impl S7Dev {
             slot: Some(info.slot as u32),
             link: Some(info.link as u32),
         };
-        Ok((Arc::new(S7Dev { ep: Arc::new(ep), last_try: Mutex::new(None) }), res))
+        let dev = S7Dev { ep: Arc::new(ep), last_try: Mutex::new(None), cyclic: Mutex::default(), log };
+        Ok((Arc::new(dev), res))
     }
 
     fn run<T>(&self, f: impl FnMut(&mut s7::Conn) -> s7::Result<T>) -> Result<T, String> {
         let r = self.ep.client.run(f);
         self.ep.publish_state();
         r.map_err(|e| e.to_string())
+    }
+
+    /// Reads the tags once: what a push subscription sends when it has no
+    /// cyclic data (the values, or the connection error for each tag). It also
+    /// shows if the request connection works.
+    fn read_all(&self, sub: &mut CyclicSub, tags: &[String]) -> Push {
+        let (out, err) = self.read(tags);
+        sub.told = err.is_some();
+        Push::Values(out.into_iter().enumerate().collect(), None)
     }
 
     /// `run` for a request that changes the PLC: not repeated after it was sent.
@@ -215,6 +260,104 @@ impl Device for S7Dev {
 
     fn write(&self, items: &[(String, Val)]) -> Result<Vec<Option<String>>, String> {
         self.ep.write_values(items).map_err(|e| e.to_string())
+    }
+
+    fn push_poll(&self, key: &str, tags: &[String], cycle_ms: u32, wait: Duration) -> Result<Push, String> {
+        let mut guard = self.cyclic.lock().unwrap();
+        let st = &mut *guard;
+        let sub = st.subs.entry(key.to_string()).or_default();
+        let connected = self.ep.client.status().0 == State::Connected;
+        if let Some((g, id)) = sub.live {
+            let r = match st.conn.as_mut().filter(|_| g == st.generation) {
+                Some(c) => c.next(id, wait.min(CYCLIC_WAIT)),
+                None => Err(s7::Error::Io("the connection for cyclic data is closed".into())),
+            };
+            return match r {
+                Ok(None) if sub.pending.is_empty() => Ok(Push::Idle),
+                Ok(ch) => {
+                    let mut out = std::mem::take(&mut sub.pending);
+                    for (k, v) in ch.unwrap_or_default() {
+                        let (i, t) = &sub.tags[k];
+                        out.push((
+                            *i,
+                            match v.and_then(|raw| t.json_value(&raw).map(|val| (val, raw))) {
+                                Ok((val, raw)) => Out { val: Some(val), err: None, raw },
+                                Err(e) => Out::bad(e.to_string()),
+                            },
+                        ));
+                    }
+                    out.sort_by_key(|(i, _)| *i);
+                    Ok(Push::Values(out, None))
+                }
+                Err(e) => {
+                    emit_log(&self.log, &self.ep.id, "warn", format!("cyclic data lost, subscribing again: {e}"));
+                    sub.live = None;
+                    if g == st.generation {
+                        st.conn = None;
+                    }
+                    Ok(self.read_all(sub, tags))
+                }
+            };
+        }
+        if !connected {
+            if sub.told {
+                return Ok(Push::Down); // `tick` connects again
+            }
+            return Ok(self.read_all(sub, tags));
+        }
+        if sub.retry_at.is_some_and(|t| Instant::now() < t) {
+            return Ok(Push::Down);
+        }
+        let r = (|| {
+            if st.conn.is_none() {
+                st.conn = Some(Cyclic::open(&self.ep.client)?);
+                st.generation += 1;
+            }
+            let c = st.conn.as_mut().expect("cyclic connection");
+            self.ep.subscribe_cyclic(c, tags, Duration::from_millis(cycle_ms as u64))
+        })();
+        match r {
+            Ok((id, t, bad)) => {
+                *sub = CyclicSub {
+                    live: Some((st.generation, id)),
+                    tags: t,
+                    pending: bad.into_iter().map(|(i, e)| (i, Out::bad(e))).collect(),
+                    ..Default::default()
+                };
+                drop(guard);
+                self.push_poll(key, tags, cycle_ms, Duration::ZERO)
+            }
+            Err(e) => {
+                sub.fails += 1;
+                let lost = e.retryable();
+                if lost {
+                    st.conn = None;
+                }
+                if lost && sub.fails < CYCLIC_TRIES {
+                    emit_log(&self.log, &self.ep.id, "info", format!("cyclic data: {e}; trying again"));
+                    sub.retry_at = Some(Instant::now() + CYCLIC_RETRY);
+                    return Ok(self.read_all(sub, tags));
+                }
+                st.subs.remove(key);
+                if st.conn.as_ref().is_some_and(|c| c.is_empty()) {
+                    st.conn = None;
+                }
+                emit_log(&self.log, &self.ep.id, "warn", format!("PLC subscription refused ({e}); the tags are read cyclically"));
+                Err(e.to_string())
+            }
+        }
+    }
+
+    fn push_close(&self, key: &str) {
+        let mut st = self.cyclic.lock().unwrap();
+        let Some(sub) = st.subs.remove(key) else { return };
+        let generation = st.generation;
+        if let (Some((g, id)), Some(c)) = (sub.live, st.conn.as_mut()) {
+            // the last subscription: closing the connection ends its jobs
+            if g == generation && (c.len() <= 1 || c.unsubscribe(id).is_err()) {
+                st.conn = None;
+            }
+        }
     }
 
     fn check_tag(&self, tag: &str) -> Option<String> {
@@ -331,6 +474,7 @@ impl Device for S7Dev {
     }
 
     fn shutdown(&self) {
+        *self.cyclic.lock().unwrap() = CyclicState::default();
         self.ep.close();
     }
 }

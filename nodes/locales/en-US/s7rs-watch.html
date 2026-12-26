@@ -1,6 +1,6 @@
 <script type="text/html" data-help-name="s7rs-watch">
   <p>Sends a message when a tag value changes: it reads the tags at a fixed interval, or
-    (S7CommPlus) the PLC sends the changes.</p>
+    the PLC sends them (S7CommPlus, S7-300/400).</p>
   <h3>Outputs</h3>
   <dl class="message-properties">
     <dt>payload <span class="property-type">any | object</span></dt>
@@ -23,10 +23,19 @@
     instead of the interval. The node does not send the condition tag, unless it is also in the list.</p>
   <h4>Mode</h4>
   <p><b>read cyclically</b>: the node reads every interval (all protocols).</p>
-  <p><b>PLC subscription</b> (S7CommPlus): the node subscribes to the tags with the interval as
-    cycle time (100 ms or more). The PLC checks the tags each cycle and sends only the values that
-    changed, so there is no read request per cycle. The first message has all tags. "Fast while" and
-    "send only values that changed" do not apply. After a reconnect the node subscribes again. If
-    the PLC refuses the subscription (for example, no free subscription resources) or the protocol is
-    S7comm, the node reads cyclically and logs a warning (S7CommPlus).</p>
+  <p><b>PLC subscription</b>: the PLC sends the values, so there is no read request per cycle. The
+    first message has all tags, the next ones only the values that changed. "Fast while" and "send
+    only values that changed" do not apply. After a reconnect the node subscribes again. If the PLC
+    refuses the subscription (for example, no free resources), the node reads cyclically and logs a
+    warning.</p>
+  <ul>
+    <li><b>S7CommPlus</b>: the interval is the cycle time (100 ms or more). The PLC checks the tags
+      each cycle and sends only the changes.</li>
+    <li><b>S7comm, S7-300/400</b> (cyclic data): the PLC sends all values each period, and the node
+      compares them. The PLC knows the periods 100 to 900 ms, 1 to 9 s and 10 to 90 s, in steps of
+      100 ms, 1 s and 10 s. Another interval becomes the next shorter period. All watch nodes of an
+      endpoint use one more connection of the PLC.</li>
+    <li><b>S7comm, other CPUs</b> (S7-1200/1500, S7-200, LOGO!) do not have cyclic data: the node
+      reads cyclically.</li>
+  </ul>
 </script>
