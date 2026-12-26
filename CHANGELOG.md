@@ -15,10 +15,12 @@ All notable changes to this project are documented here. The format follows
 
 - Dates and times use the crate `jiff` for the local time zone; the unmaintained `chrono`
   (RUSTSEC-2026-0543) is removed, and `cargo audit` has no ignored advisory any more. Text
-  formats, DST rules and the values on the wire stay the same (#37). Two differences:
+  formats, DST rules and the values on the wire stay the same (#37). The differences:
   - When the variable `TZ` names a zone that does not exist, the local zone is UTC (as in
     Node.js). Before, it was the zone of `/etc/localtime`.
   - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
+  - A local time before 1901 can show another offset in the clock actions (Madrid: `-00:14`, was
+    `-00:15`), and after 2038 the first second of the DST gap of Lord Howe Island is `02:00`.
 - Rust crate `s7`: the types `s7::Time` and `s7::SignedDuration` replace `chrono::DateTime` and
   `chrono::TimeDelta` in the public functions; `Zone::Fixed` has the offset in seconds.
 

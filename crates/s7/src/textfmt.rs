@@ -467,7 +467,8 @@ impl Zone {
     }
 
     /// Resolves a wall-clock time in this zone, given as if it was UTC (DST
-    /// overlap: the later instant; gap: moved by the length of the gap).
+    /// overlap: the later instant; gap: the first second
+    /// is the instant of the change, the rest moves by the length of the gap).
     pub fn resolve(&self, wall: &Time) -> Time {
         match self {
             Zone::Utc => wall.wall_at_offset(0),
@@ -487,7 +488,7 @@ impl Zone {
 /// previous month…).
 #[allow(clippy::too_many_arguments)]
 pub fn make_date(y: i64, mon: i64, d: i64, h: i64, mi: i64, s: i64, ns: i64, zone: Zone) -> Time {
-    let m0 = mon - 1;
+    let m0 = mon.saturating_sub(1);
     let y = y.saturating_add(m0.div_euclid(12));
     let m = m0.rem_euclid(12) + 1;
     match Time::from_fields(y, m, d, h, mi, s, ns) {
@@ -673,6 +674,18 @@ pub fn parse_rfc3339(s: &str) -> Option<Time> {
     Some(Zone::Fixed(off).resolve(&wall))
 }
 
+/// Parses RFC 3339 for a clock set: only full fields ("03:04:05") and "." before the
+/// fraction; also a space or "t" before the time, "z", and U+2212 as the offset sign.
+pub fn parse_rfc3339_strict(s: &str) -> Option<Time> {
+    let b = s.as_bytes();
+    if b.len() < 20 || !matches!(b[10], b'T' | b't' | b' ') || b[13] != b':' || b[19] == b',' {
+        return None;
+    }
+    // get() is None inside a character of more than one byte
+    let (date, time, rest) = (s.get(..10)?, s.get(11..19)?, s.get(19..)?);
+    parse_rfc3339(&format!("{date}T{time}{}", rest.replacen('\u{2212}', "-", 1).replacen('z', "Z", 1)))
+}
+
 /// The layouts `parseTimeText` tries after RFC 3339.
 #[derive(Clone, Copy)]
 enum Layout {
@@ -826,7 +839,31 @@ mod tests {
         assert_eq!(f(2026, 13, 1, 0, 0, 0, 0), "2027-01-01 00:00:00");
         assert_eq!(f(2026, 3, 0, 0, 0, 0, 0), "2026-02-28 00:00:00");
         assert_eq!(f(2026, 0, 0, 24, 60, 60, 1_500_000_000), "2025-12-01 01:01:01.5");
-        assert_eq!(make_date(i64::MAX, 255, 1, 0, 0, 0, 0, Zone::Local), Time::UNIX_EPOCH);
+        for x in [i64::MIN, i64::MAX] {
+            assert_eq!(make_date(x, 255, 1, 0, 0, 0, 0, Zone::Local), Time::UNIX_EPOCH);
+            assert_eq!(make_date(2026, x, 1, 0, 0, 0, 0, Zone::Utc), Time::UNIX_EPOCH);
+            assert_eq!(make_date(2026, 1, x, x, x, x, x, Zone::Utc), Time::UNIX_EPOCH);
+        }
+    }
+
+    #[test]
+    fn rfc3339_strict() {
+        let want = make_date(2026, 1, 2, 3, 4, 5, 0, Zone::Utc);
+        for s in ["2026-01-02T03:04:05Z", "2026-01-02 03:04:05z", "2026-01-02t02:04:05-01:00", "2026-01-02T02:04:05\u{2212}01:00"] {
+            assert_eq!(parse_rfc3339_strict(s), Some(want), "{s}");
+        }
+        for s in [
+            "",
+            "2026-01-02T3:04:05Z",
+            "2026-01-02T3:04:05.0Z",
+            "2026-01-02T03:04:05,123Z",
+            "2026-01-02T03:04:60Z",
+            "2026-01-02T03:04:05",
+            "2026\u{2212}01-02T03:04:05Z",
+            "2026-01-02T03:04:0\u{2212}5Z",
+        ] {
+            assert_eq!(parse_rfc3339_strict(s), None, "{s}");
+        }
     }
 
     #[test]

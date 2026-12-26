@@ -11,7 +11,7 @@ use jiff::Timestamp;
 const DAY: i64 = 86_400;
 /// The Gregorian calendar, and the DST rules of a zone, repeat after 400 years.
 const CYCLE: i64 = 146_097 * DAY;
-const MAX_YEAR: i64 = 262_142;
+const YEARS: std::ops::RangeInclusive<i64> = -262_142..=262_142;
 
 /// An instant with the UTC offset of the zone it was read or made in.
 /// Equality and order are those of the instant.
@@ -66,7 +66,7 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
 
 /// True for a date that exists.
 pub(crate) fn valid_date(y: i64, m: i64, d: i64) -> bool {
-    (1..=12).contains(&m) && d >= 1 && y.abs() <= MAX_YEAR && civil_from_days(days_from_civil(y, m, d)) == (y, m, d)
+    (1..=12).contains(&m) && d >= 1 && YEARS.contains(&y) && civil_from_days(days_from_civil(y, m, d)) == (y, m, d)
 }
 
 /// A timestamp in the range of jiff with the same local rules as `secs`.
@@ -121,7 +121,7 @@ impl Time {
     /// UTC time from calendar fields; month 1–12, the other fields may be out of
     /// range (they carry over). None when the result is outside the calendar.
     pub(crate) fn from_fields(y: i64, m: i64, d: i64, h: i64, mi: i64, s: i64, ns: i64) -> Option<Time> {
-        if y.abs() > MAX_YEAR || !(1..=12).contains(&m) {
+        if !YEARS.contains(&y) || !(1..=12).contains(&m) {
             return None;
         }
         let secs = days_from_civil(y, m, 1)
@@ -131,7 +131,7 @@ impl Time {
             .checked_add(mi.checked_mul(60)?)?
             .checked_add(s)?
             .checked_add(ns.div_euclid(1_000_000_000))?;
-        if civil_from_days(secs.div_euclid(DAY)).0.abs() > MAX_YEAR {
+        if !YEARS.contains(&civil_from_days(secs.div_euclid(DAY)).0) {
             return None;
         }
         Some(Time { secs, nanos: ns.rem_euclid(1_000_000_000) as u32, offset: 0 })

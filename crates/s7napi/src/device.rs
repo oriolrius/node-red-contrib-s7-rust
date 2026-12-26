@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use serde_json::{json, Value as J};
 
-use s7::textfmt::{fmt_rfc3339_ms, fmt_rfc3339_offset, parse_rfc3339};
+use s7::textfmt::{fmt_rfc3339_ms, fmt_rfc3339_offset, parse_rfc3339_strict};
 use s7::{parse_block_type, szl_name, Endpoint, EndpointConfig, SignedDuration, State, Time, Val, Zone};
 
 use crate::{LogFn, OpenParams, OpenResult, StatusFn};
@@ -338,8 +338,7 @@ impl Device for S7Dev {
 /// The `time` argument of setClock: RFC 3339, also with a space or lower-case letters
 /// ("2026-11-03 21:30:15z").
 fn parse_clock_arg(s: &str) -> Result<Time, String> {
-    parse_rfc3339(&s.replacen(' ', "T", 1).to_ascii_uppercase())
-        .ok_or_else(|| format!("time: {s:?} is not an RFC 3339 time (for example 2026-11-03T21:30:15+01:00)"))
+    parse_rfc3339_strict(s).ok_or_else(|| format!("time: {s:?} is not an RFC 3339 time (for example 2026-11-03T21:30:15+01:00)"))
 }
 
 /// UTC time as RFC 3339 with nanoseconds.
