@@ -4,7 +4,7 @@
       "name": "Name",
       "endpoint": "PLC",
       "initial": "send the active alarms at start",
-      "layout": "Subscription"
+      "layout": "S7CommPlus"
     },
     "layout": {
       "auto": "automatic (by CPU)",

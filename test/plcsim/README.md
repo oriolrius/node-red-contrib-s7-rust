@@ -81,6 +81,11 @@ address (default 192.168.0.1).
 | `node test/plcsim/live_partner.js [bytes]` | S7 partner endpoint: `s7 brcv` gets the PLC BSEND (`sendSize` = bytes, default 1800: fragmented), `s7 bsend` sends a block to the PLC BRCV; checks both against `PartnerData` (read with S7CommPlus); prints `RESULT ok` |
 | `node test/plcsim/live_cert.js` | reads the PLC certificate (`s7 info` `certificate`), then connects with a pinned fingerprint, with the certificate as trusted certificate, with a wrong fingerprint and with a wrong certificate name; prints the state of each and `RESULT ok` |
 | `node test/plcsim/live_cyclic.js [host] [cpu] [slot]` | cyclic data (`s7 watch` push mode, S7comm) with the S7-300 of S7-PLCSIM V5.4 (default 192.168.0.10): two subscriptions, writes MW202 ten times and prints the time to the message, then restores it. With `192.168.0.1 1500 1` it shows the fallback to cyclic reads |
+| `node test/plcsim/live_alarms300.js [host] [cpu] [slot] [seconds]` | alarms of an S7-300 (`s7 alarms`, S7comm) in S7-PLCSIM V5.4 (default 192.168.0.10), with OB35 of `step7/alarms.awl` in the CPU: ALARM_SQ/S/DQ/D come and go, acknowledgement, a list of 60 alarms; with `seconds` it waits for a STOP/RUN that you do in the simulator; prints `RESULT ok` |
+
+`step7/alarms.awl` is an STL source for STEP 7 V5.x: put SFC17, SFC18, SFC107 and SFC108 of the Standard
+Library in the block folder, compile it, load OB35 and use the scan mode "continuous" (in "single scan" OB35 does
+not run). M300.0–M300.3 raise one alarm of each type, M300.4 raises 60 alarms.
 
 Expected: push mode sends all tags first, then `tick` / `rSine` every 100 ms and the writes about
 100 ms later; `alReq` comes about 20 ms after the write of `alarmReq = true` with the value

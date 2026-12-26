@@ -8,6 +8,7 @@
 #![allow(clippy::chunks_exact_to_as_chunks)]
 
 pub mod addr;
+pub mod alarms;
 pub mod blocks;
 pub mod client;
 pub mod clock;
@@ -56,7 +57,8 @@ pub mod fuzzing {
             let _ = parse_read_data(data, param[1] as usize, |_, _| {});
         }
         if let Ok(u) = crate::userdata::parse_userdata(&OwnedReply { rosctr: r.rosctr, param: param.to_vec(), data: data.to_vec() }) {
-            // the notifications of cyclic data
+            // alarm messages and lists, the notifications of cyclic data
+            crate::alarms::fuzz(&u.payload);
             if let Some(n) = u.payload.get(..2) {
                 let _ = crate::cyclic::parse_payload(&u.payload, u16::from_be_bytes([n[0], n[1]]) as usize);
             }
@@ -84,6 +86,7 @@ pub mod fuzzing {
 }
 
 pub use addr::{parse_siemens, parse_tag, swappable, Tag};
+pub use alarms::{Alarm, AlarmEdge, AlarmEvent, AlarmId, AlarmKind, AlarmState, Alarms};
 pub use blocks::{
     language_name, parse_block_type, upload_filename, BlockCount, BlockEntry, BlockInfo, BlockType, UploadedBlock, BLOCK_TYPES,
 };

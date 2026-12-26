@@ -2,7 +2,7 @@
 //! `fakecpu`). It decodes ReadVar/WriteVar
 //! items like a CPU, enforces the negotiated PDU, answers SZL (0x0000, 0x0011,
 //! 0x0424), the clock (Userdata group 7), the block functions (group 3: count,
-//! list, info), cyclic data (group 2, when on), block upload (jobs 0x1D/0x1E/0x1F) and PLC control (STOP 0x29,
+//! list, info), cyclic data (group 2, when on), alarms (group 4, when on), block upload (jobs 0x1D/0x1E/0x1F) and PLC control (STOP 0x29,
 //! start 0x28). Long Userdata answers are split into data units of `ud_max`
 //! bytes and sent one per follow-up request. It can simulate a broken link or a
 //! device that ignores writes.
@@ -41,6 +41,20 @@ pub struct Block {
     /// what upload returns (complete block)
     pub body: Vec<u8>,
 }
+
+/// An alarm (ALARM_SQ or ALARM_S) of the fake CPU.
+#[derive(Debug, Clone)]
+struct FakeAlarm {
+    id: u32,
+    on: bool,
+    acked: bool,
+    value: Vec<u8>,
+    /// went once: its time and value are in the list
+    gone: bool,
+}
+
+/// The time in the alarm messages: 2026-12-26 22:51:36.204.
+const ALARM_TIME: [u8; 8] = [0x26, 0x12, 0x26, 0x22, 0x51, 0x36, 0x20, 0x47];
 
 /// Mutable state of the fake CPU (lock it with `FakeCpu::lock`).
 pub struct State {
@@ -86,6 +100,11 @@ pub struct State {
     pub cyclic_mute_from: u8,
     /// closes the connection this long after the answer to a subscribe (zero = no)
     pub cyclic_drop: Duration,
+    /// alarms (message service of Userdata group 4) like an S7-300; false: 0x8104
+    alarms_on: bool,
+    alarms: Vec<FakeAlarm>,
+    /// connections with the message service
+    alarm_conns: Vec<usize>,
     /// protocol violations seen
     pub errors: Vec<String>,
 }
@@ -102,6 +121,86 @@ struct Shared {
     stop: AtomicBool,
     /// connection number -> socket, while `handle` runs
     open: Mutex<HashMap<usize, TcpStream>>,
+}
+
+impl Shared {
+    fn alarm_message(&self, frame: &[u8]) {
+        let to = self.st.lock().unwrap().alarm_conns.clone();
+        let open = self.open.lock().unwrap();
+        for mut c in to.iter().filter_map(|n| open.get(n)) {
+            let _ = c.write_all(frame);
+        }
+    }
+
+    /// Message service (sub 02), acknowledgement (0B) and alarm list (13) of
+    /// connection `n`, as a CPU 319-3 in S7-PLCSIM V5.4 does them.
+    fn alarm_request(&self, n: usize, sub: u8, data: &[u8]) -> (Option<Vec<u8>>, u16) {
+        let mut s = self.st.lock().unwrap();
+        if !s.alarms_on {
+            return (None, 0x8104);
+        }
+        let p = &data[4..];
+        match sub {
+            0x02 => {
+                if p[0] & 0x80 != 0 && !s.alarm_conns.contains(&n) {
+                    s.alarm_conns.push(n);
+                }
+                (Some(vec![0x02, 0x00, p[10], 0x01, 0x00]), 0)
+            }
+            0x0B if !s.alarm_conns.contains(&n) => (None, 0xD403),
+            0x0B => {
+                let mut out = vec![0x09, p[1]];
+                for a in p[2..].chunks_exact(10) {
+                    let id = u32::from_be_bytes([a[4], a[5], a[6], a[7]]);
+                    match s.alarms.iter_mut().find(|x| x.id == id) {
+                        Some(x) => {
+                            x.acked = true;
+                            out.push(0xFF);
+                        }
+                        None => out.push(0x0A),
+                    }
+                }
+                s.alarms.retain(|a| a.on || !a.acked);
+                (Some(out), 0)
+            }
+            _ => {
+                let mut l = Vec::new();
+                for a in s.alarms.iter().filter(|_| p[11] == 0x04) {
+                    if l.len() % 2 == 1 {
+                        l.push(0);
+                    }
+                    let at = l.len();
+                    l.extend_from_slice(&[0, 0, 0, 0x04]);
+                    l.extend_from_slice(&a.id.to_be_bytes());
+                    l.extend_from_slice(&[0, a.on as u8, 1, a.acked as u8]);
+                    l.extend(ALARM_TIME);
+                    l.extend(data_item(&a.value));
+                    if a.gone {
+                        l.extend(ALARM_TIME);
+                        l.extend(data_item(&a.value));
+                    } else {
+                        l.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0]);
+                    }
+                    l[at] = ((l.len() - at).next_multiple_of(2) - 2) as u8;
+                }
+                if l.is_empty() {
+                    return (Some(vec![0, 1, 0x0A, 0, 0, 0]), 0);
+                }
+                let mut out = vec![0x00, 0x01, 0xFF, 0x09];
+                out.extend_from_slice(&(l.len() as u16).to_be_bytes());
+                out.extend(l);
+                (Some(out), 0)
+            }
+        }
+    }
+}
+
+/// A ReadVar data item with bytes, without fill byte.
+fn data_item(b: &[u8]) -> Vec<u8> {
+    let mut d = vec![0xFF, 0x04];
+    d.extend_from_slice(&(b.len() as u16 * 8).to_be_bytes());
+    d.extend_from_slice(b);
+    d
 }
 
 /// The fake device. Dropping it stops its listeners.
@@ -145,6 +244,9 @@ impl FakeCpu {
             cyclic_jobs: 0,
             cyclic_mute_from: 0,
             cyclic_drop: Duration::ZERO,
+            alarms_on: false,
+            alarms: Vec::new(),
+            alarm_conns: Vec::new(),
             errors: Vec::new(),
         };
         FakeCpu {
@@ -253,6 +355,46 @@ impl FakeCpu {
     pub fn set_cyclic_drop(&self, d: Duration) {
         self.lock().cyclic_drop = d;
     }
+    /// Alarms on (an S7-300) or off.
+    pub fn set_alarms(&self, on: bool) {
+        self.lock().alarms_on = on;
+    }
+    /// Connections that receive alarms.
+    pub fn alarm_conns(&self) -> usize {
+        self.lock().alarm_conns.len()
+    }
+    /// An alarm comes or goes. `sq`: it needs acknowledgement (ALARM_SQ).
+    pub fn raise_alarm(&self, id: u32, on: bool, sq: bool, value: &[u8]) {
+        let acked = {
+            let mut s = self.lock();
+            let old = s.alarms.iter().position(|a| a.id == id).map(|i| s.alarms.remove(i));
+            let acked = !sq || (!on && old.is_none_or(|a| a.acked));
+            if on || !acked {
+                s.alarms.push(FakeAlarm { id, on, acked, value: value.to_vec(), gone: !on });
+            }
+            acked
+        };
+        let mut p = ALARM_TIME.to_vec();
+        p.extend_from_slice(&[0x00, 0x01, 0x12, 0x0A, 0x16, 0x01]);
+        p.extend_from_slice(&id.to_be_bytes());
+        p.extend_from_slice(&[on as u8, on as u8, 1, acked as u8]);
+        p.extend(data_item(value));
+        self.send_alarm(if sq { 0x11 } else { 0x12 }, &p);
+    }
+    /// Sends a notification of group 4 to the connections with the message service.
+    pub fn send_alarm(&self, sub: u8, payload: &[u8]) {
+        let mut d = vec![0xFF, 0x09];
+        d.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+        d.extend_from_slice(payload);
+        self.sh.alarm_message(&reply(0x07, [0, 0], &[0x00, 0x01, 0x12, 0x04, 0x11, 0x04, sub, 0x00], &d));
+    }
+    /// STOP and restart: the alarms are gone, the CPU sends only the mode.
+    pub fn restart(&self) {
+        self.lock().alarms.clear();
+        for mode in [0, 1, 2] {
+            self.sh.alarm_message(&reply(0x07, [0, 0], &[0x01, 0x00, 0x10, 0x10, 0x00, 0x00, mode, 0x00], &[]));
+        }
+    }
     /// Open client connections.
     pub fn open_conns(&self) -> usize {
         self.sh.open.lock().unwrap().len()
@@ -317,7 +459,8 @@ fn serve(sh: Arc<Shared>, ln: TcpListener) {
         }
         let sh2 = sh.clone();
         let _ = std::thread::Builder::new().name("fakecpu-conn".into()).spawn(move || {
-            handle(sh2.clone(), conn, n == 1);
+            handle(sh2.clone(), conn, n);
+            sh2.st.lock().unwrap_or_else(|p| p.into_inner()).alarm_conns.retain(|c| *c != n);
             if let Some(c) = sh2.open.lock().unwrap().remove(&n) {
                 let _ = c.shutdown(std::net::Shutdown::Both);
             }
@@ -367,7 +510,8 @@ fn be16(b: &[u8]) -> u16 {
     u16::from_be_bytes([b[0], b[1]])
 }
 
-fn handle(sh: Arc<Shared>, mut conn: TcpStream, first: bool) {
+fn handle(sh: Arc<Shared>, mut conn: TcpStream, n: usize) {
+    let first = n == 1;
     let _ = conn.set_nodelay(true);
     match read_msg(&mut conn) {
         Some(cr) if cr.len() > 1 && cr[1] == 0xE0 => {}
@@ -397,6 +541,7 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, first: bool) {
         let param = &s7[10..10 + par_len];
         let data = &s7[10 + par_len..];
         let out: Vec<u8>;
+        let mut ack_ind = None;
         if s7[1] == 0x07 {
             let (group, sub) = (param[5] & 0x0f, param[6]);
             if param[4] == 0x12 {
@@ -434,6 +579,20 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, first: bool) {
                     }
                     continue;
                 }
+                0x04 if matches!(sub, 0x02 | 0x0B | 0x13) => {
+                    let r = sh.alarm_request(n, sub, data);
+                    // every client gets the acknowledgement; a refused id has no 19 00
+                    if let (0x0B, Some(codes)) = (sub, &r.0) {
+                        let mut p = ALARM_TIME.to_vec();
+                        p.extend_from_slice(&data[4..6]);
+                        for (a, c) in data[6..].chunks_exact(10).zip(&codes[2..]) {
+                            p.extend_from_slice(&a[..if *c == 0xFF { 4 } else { 2 }]);
+                            p.extend_from_slice(&a[4..]);
+                        }
+                        ack_ind = Some(p);
+                    }
+                    r
+                }
                 0x04 => szl_payload(&sh, data),
                 0x03 => block_func(&sh, sub, data),
                 _ => (None, 0x8104),
@@ -469,6 +628,12 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, first: bool) {
             }
             if conn.write_all(&out).is_err() {
                 return;
+            }
+            if let Some(p) = ack_ind {
+                let mut d = vec![0xFF, 0x09];
+                d.extend_from_slice(&(p.len() as u16).to_be_bytes());
+                d.extend(p);
+                sh.alarm_message(&reply(0x07, [0, 0], &[0x00, 0x01, 0x12, 0x04, 0x11, 0x04, 0x0C, 0x00], &d));
             }
             continue;
         }

@@ -411,7 +411,7 @@ impl S7Native {
         Ok(promise)
     }
 
-    /// subscribeAlarms({conn, sub, initial, layout}): S7CommPlus alarm events
+    /// subscribeAlarms({conn, sub, initial, layout}): alarm events (S7CommPlus, S7-300/400)
     /// as data events with `alarms` (JSON text {snapshot, alarms}; snapshot =
     /// a new subscription, first or after a reconnect, with the active alarms
     /// when `initial`). Stop with unsubscribe(sub).
@@ -905,6 +905,30 @@ mod fakes {
     #[napi]
     pub fn fake_s7_cyclic_drop(addr: String, ms: u32) {
         with_s7(&addr, |f| f.set_cyclic_drop(std::time::Duration::from_millis(ms as u64)));
+    }
+
+    /// Alarms of the fake classic CPU at `addr` on (like an S7-300) or off.
+    #[napi]
+    pub fn fake_s7_alarms(addr: String, on: bool) {
+        with_s7(&addr, |f| f.set_alarms(on));
+    }
+
+    /// An alarm of the fake classic CPU comes or goes; `sq`: it needs acknowledgement.
+    #[napi]
+    pub fn fake_s7_raise_alarm(addr: String, id: u32, on: bool, sq: bool, value: Vec<u8>) {
+        with_s7(&addr, |f| f.raise_alarm(id, on, sq, &value));
+    }
+
+    /// STOP and restart of the fake classic CPU: its alarms are gone.
+    #[napi]
+    pub fn fake_s7_restart(addr: String) {
+        with_s7(&addr, |f| f.restart());
+    }
+
+    /// Connections of the fake classic CPU that receive alarms.
+    #[napi]
+    pub fn fake_s7_alarm_connections(addr: String) -> u32 {
+        with_s7(&addr, |f| f.alarm_conns() as u32).unwrap_or_default()
     }
 
     /// Closes every client connection of the fake classic CPU at `addr`.

@@ -1,5 +1,5 @@
 <script type="text/html" data-help-name="s7rs-alarms">
-  <p>Sends a message when a PLC alarm comes or goes (S7CommPlus, S7-1200/1500). The PLC sends the
+  <p>Sends a message when a PLC alarm comes or goes (S7CommPlus: S7-1200/1500; S7comm: S7-300/400). The PLC sends the
     alarms: there is no polling. An input message acknowledges alarms.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
@@ -12,7 +12,9 @@
   <h3>Outputs</h3>
   <dl class="message-properties">
     <dt>topic <span class="property-type">string</span></dt>
-    <dd>the alarm id (CPU alarm id, hex): source block RID and alarm number.</dd>
+    <dd>the alarm id, hex. S7CommPlus: the CPU alarm id (source block RID and alarm number).
+      S7-300/400: the message number (<code>EV_ID</code>, for example <code>"0x60000001"</code>), with
+      the signal for <code>ALARM_8</code> (<code>"0x00000005/3"</code>).</dd>
     <dt>state <span class="property-type">string</span></dt>
     <dd><code>coming</code> (the alarm is active), <code>going</code>, <code>acknowledged</code> or
       <code>ackFailed</code> (the result of <code>msg.ack</code>; <code>payload.ackResult</code> is the
@@ -22,7 +24,9 @@
       <code>coming</code> and <code>going</code> (<code>time</code>, <code>ackTime</code>,
       <code>values</code>: the associated values as PLC bytes), <code>priority</code>,
       <code>alarmClass</code>, <code>seq</code>, <code>texts</code> (<code>lang</code>, <code>id</code>,
-      <code>text</code>), <code>acknowledged</code> (false: the alarm waits for acknowledgement; always
+      <code>text</code>); an S7-300/400 has only <code>id</code>, <code>state</code>,
+      <code>coming</code>, <code>going</code> and <code>kind</code> (<code>ALARM_S</code>,
+      <code>ALARM_8</code>, <code>NOTIFY</code>). <code>acknowledged</code> (false: the alarm waits for acknowledgement; always
       true for an alarm class without acknowledgement).</dd>
     <dt class="optional">initial <span class="property-type">boolean</span></dt>
     <dd>true for the alarms that were active when the subscription started.</dd>
@@ -36,15 +40,22 @@
     event. The node status shows the number of active alarms; it starts again from the PLC list on
     each new subscription (alarms that went while the PLC was not reachable are gone). Without "send
     the active alarms at start" it counts only the alarms that came since the last subscription.</p>
-  <h4>Subscription</h4>
+  <h4>S7CommPlus subscription</h4>
   <p>The CPU families need different subscription layouts. <b>automatic</b> uses the TIA Portal layout
     for an S7-1200 and the S7CommPlusDriver layout for the other CPUs (an S7-1500 FW V4.x accepts the
     TIA Portal layout but sends no alarms with it). Select a layout when the automatic one gets no
     alarms.</p>
   <p>Alarm texts come from the PLC when the project has them (alarm text of the Program_Alarm
     instance).</p>
+  <h4>S7-300/400</h4>
+  <p>The node gets the messages of the blocks <code>ALARM_S</code>, <code>ALARM_SQ</code>,
+    <code>ALARM_D</code>, <code>ALARM_DQ</code>, and of <code>ALARM</code>, <code>ALARM_8</code>,
+    <code>NOTIFY</code> (S7-400). They have no texts: the texts are only in the STEP 7 project.
+    <code>ALARM_SQ</code> and <code>ALARM_DQ</code> need acknowledgement. All alarm nodes of an endpoint
+    share one more connection to the PLC. After a STOP or a restart the PLC forgets its alarms: the node reads
+    the active alarms again. An S7-1200/1500 has no alarms with S7comm: use S7CommPlus.</p>
   <h4>Acknowledgement</h4>
-  <p>Only alarms of an alarm class with acknowledgement (TIA Portal class "Acknowledgement") need it.
+  <p>S7CommPlus: only alarms of an alarm class with acknowledgement (TIA Portal class "Acknowledgement") need it.
     The PLC acknowledges the coming state, as the TIA Portal alarm display does. An alarm that went
     before the acknowledgement still waits for it (the PLC keeps it in its list). The node status shows
     the active alarms and how many alarms wait for acknowledgement. The PLC sends no new coming/going message for

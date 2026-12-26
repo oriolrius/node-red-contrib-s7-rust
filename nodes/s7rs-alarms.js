@@ -1,5 +1,5 @@
 'use strict';
-// s7rs-alarms: a PLC alarm subscription (S7CommPlus). One message per alarm
+// s7rs-alarms: a PLC alarm subscription (S7CommPlus, S7-300/400). One message per alarm
 // event (coming / going / acknowledged); the active alarms first, and again
 // after a reconnect. An input msg.ack acknowledges alarms (a write to the PLC).
 
