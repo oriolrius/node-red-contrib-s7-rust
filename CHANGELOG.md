@@ -20,7 +20,12 @@ All notable changes to this project are documented here. The format follows
     Node.js). Before, it was the zone of `/etc/localtime`.
   - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
   - A local time before 1901 can show another offset in the clock actions (Madrid: `-00:14`, was
-    `-00:15`), and after 2038 the first second of the DST gap of Lord Howe Island is `02:00`.
+    `-00:15`).
+  - From 2038, in the zones with DST south of the equator (Australia, New Zealand, Chile, Norfolk
+    and Macquarie Island), the first second of the hour that DST skips (for example Sydney,
+    2038-10-03 02:00:00) follows the same rule as before 2038 and as in all other zones: it is
+    the instant of the change. Before, it moved one DST step (one hour; Lord Howe Island: 30
+    minutes) back.
 - Rust crate `s7`: the types `s7::Time` and `s7::SignedDuration` replace `chrono::DateTime` and
   `chrono::TimeDelta` in the public functions; `Zone::Fixed` has the offset in seconds.
 

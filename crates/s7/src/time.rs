@@ -273,6 +273,13 @@ mod tests {
         assert_eq!(local(&madrid, at(2026, 3, 29, 2, 0)), (2, 0, 3600));
         assert_eq!(local(&madrid, at(2026, 3, 29, 2, 30)), (1, 30, 3600));
         assert_eq!(local(&madrid, at(2026, 3, 29, 3, 0)), (3, 0, 7200));
+        // the same rule south of the equator, before and after 2038 (chrono changed it there)
+        let sydney = zone("AEST-10AEDT,M10.1.0,M4.1.0/3");
+        for (y, d) in [(2026, 4), (2038, 3)] {
+            assert_eq!(local(&sydney, at(y, 10, d, 2, 0)), (2, 0, 36_000));
+            assert_eq!(local(&sydney, at(y, 10, d, 2, 30)), (1, 30, 36_000));
+            assert_eq!(local(&sydney, at(y, 10, d, 3, 0)), (3, 0, 39_600));
+        }
         let ny = zone("EST5EDT,M3.2.0,M11.1.0");
         assert_eq!(local(&ny, at(2026, 3, 8, 2, 0)), (2, 0, -5 * 3600));
         assert_eq!(local(&ny, at(2026, 3, 8, 2, 30)), (3, 30, -4 * 3600));
