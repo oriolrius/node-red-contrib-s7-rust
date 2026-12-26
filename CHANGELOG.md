@@ -18,7 +18,8 @@ All notable changes to this project are documented here. The format follows
   formats, DST rules and the values on the wire stay the same (#37). The differences:
   - `setClock` with a wrong `time` has a clearer error text, and refuses the second `60`.
   - `TZ` with a POSIX rule whose two DST dates are close together or at the end of the year
-    (`365`, for example): some days or hours near these dates can have the other offset.
+    (for example `ABC5DEF,M3.2.0,M3.2.1`, or the day `365`): the offset can be the other one, also
+    for most of the year. Then DT, DTL and clock writes differ by the DST step.
   - `TZ` with a `right/` zone (with leap seconds): the DST change is up to 27 seconds late or
     early, because the leap seconds of the file are not used.
   - From 2038 (with a POSIX rule in `TZ`: in all years), one second per year is different in 12
