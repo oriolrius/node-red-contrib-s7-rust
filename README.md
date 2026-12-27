@@ -183,7 +183,8 @@ password, set the password in the endpoint (it goes over the network without enc
 *LOGO! 8 (TSAP)* and set up a server connection in LOGO!Soft Comfort.
 
 **S7CommPlus (S7-1200/1500)**: no PUT/GET, optimized DBs are fine. Use symbols. If the CPU has an
-access level password, set it in the endpoint. TLS needs S7-1500 FW ≥ 2.9 or S7-1200 FW ≥ 4.5.
+access level password, set it in the endpoint. TLS needs S7-1500 FW ≥ 2.9,
+S7-1200 FW ≥ 4.5 or an S7-1200 G2 (tested with a simulated G2, FW V4.1).
 Some CPUs accept only TLS sessions (PLCSIM Advanced V8 with FW S4.1, or a CPU with "Only allow
 secure PG/PC and HMI communication"): without TLS the connection fails with "the PLC refused the
 session without TLS". Turn on TLS in the endpoint.

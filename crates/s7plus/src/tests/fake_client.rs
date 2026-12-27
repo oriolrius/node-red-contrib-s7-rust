@@ -49,6 +49,17 @@ fn session_without_access_control() {
     f.lock().open_access = true;
     let c = dial(&f, Options::default());
     assert_eq!(c.session(), 0x39c);
+    drop(c);
+
+    // a password in the endpoint does no harm: the access is full already
+    {
+        let mut s = f.lock();
+        s.paom = "1;6ES7 214-1AH50-0XB0;V4.1".into();
+        s.model.protection = ACCESS_FULL;
+    }
+    let c = dial(&f, Options { password: "secret".into(), ..Default::default() });
+    assert_eq!(c.session(), 0x39c);
+    assert_eq!(c.protection_level().unwrap(), ACCESS_FULL);
 }
 
 #[test]
