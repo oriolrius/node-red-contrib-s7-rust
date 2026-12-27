@@ -168,15 +168,24 @@ pub fn plc_to_val(v: &PlcValue) -> Val {
         PlcValue::String(s) => Val::Str(s.clone()),
         PlcValue::Bytes(b) => Val::List(b.iter().map(|x| Val::Int(*x as i64)).collect()),
         PlcValue::DateTime(t) => Val::Str(t.rfc3339_nano()),
-        PlcValue::Duration(d) => {
-            if d % 1_000_000 == 0 {
-                Val::Int(d / 1_000_000)
-            } else {
-                Val::Float(*d as f64 / 1e6)
-            }
-        }
+        PlcValue::Duration(d) => ms_val(*d),
         PlcValue::Array(a) => Val::List(a.iter().map(plc_to_val).collect()),
         PlcValue::Raw(x) => Val::Str(x.to_string()),
+    }
+}
+
+/// Nanoseconds as milliseconds: a number, or the exact decimal text when a
+/// number cannot hold all the digits (like a LINT outside ±2^53).
+fn ms_val(ns: i64) -> Val {
+    if ns % 1_000_000 == 0 {
+        return Val::Int(ns / 1_000_000);
+    }
+    let abs = ns.unsigned_abs();
+    let text = format!("{}{}.{:06}", if ns < 0 { "-" } else { "" }, abs / 1_000_000, abs % 1_000_000);
+    let text = text.trim_end_matches('0');
+    match text.parse::<f64>() {
+        Ok(f) if format!("{f}") == text => Val::Float(f),
+        _ => Val::Str(text.to_string()),
     }
 }
 

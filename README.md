@@ -271,6 +271,7 @@ objects), `"DB_Data".list[2]`, `"DB_Data".mat` (more dimensions: nested arrays).
 | STRING, WSTRING, CHAR | string |
 | DT, DTL, DATE, LDT and the `z` (UTC) variants | ISO 8601 string |
 | TIME, LTIME, TOD (S7comm) | number: TIME in ms, LTIME in ns, TOD in ms of the day |
+| TIME, LTIME, TOD, LTOD (S7CommPlus) | number of ms, with a fraction; a string when a number cannot hold all the digits |
 | arrays (`[n]`) | array |
 | structures, whole DBs (S7CommPlus) | object |
 

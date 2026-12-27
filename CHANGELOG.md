@@ -34,6 +34,9 @@ All notable changes to this project are documented here. The format follows
 - S7CommPlus symbols: a write of a `LINT` or `LTIME` (ns) of 2^55 (36028797018963968) or more, or of
   -2^55 or less, sent a wrong value to the PLC. Now it is correct in the full 64-bit range (tested
   with an S7-1500 in PLCSIM Advanced).
+- S7CommPlus symbols: an `LTIME` or `LTOD` with a fraction of a millisecond has all its digits. When a
+  JavaScript number cannot hold them (more than about 100 days with ns), the value is a string, as
+  for a large `LINT`. Before, the last digits could change.
 - S7CommPlus symbols: a `TIME`, `LTIME` or `LTOD` outside the 64-bit range and a number too large for a
   `REAL` or `LREAL` give an error. Before, the maximum duration or infinity was written.
 - `s7 alarms` with an S7-400 (S7comm): the messages of `ALARM` (SFB 33) arrive. Before, only the

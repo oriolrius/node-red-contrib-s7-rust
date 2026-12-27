@@ -262,6 +262,15 @@ test('S7CommPlus: structures, arrays of structures and whole DBs', async () => {
   assert.equal(await read(`${DB}.Str`), 'a,b');
   await write(DB, { LT: 40000000000.5 }); // more than 2^55 ns
   assert.equal(await read(`${DB}.LT`), 40000000000.5);
+  // a change of another member keeps the LTIME, also with more digits than a number has
+  for (const lt of [86400000000.125, -86400000000.125, '86400000000.123457', '-9223372036854.775808', 0.000001, -0.5]) {
+    await write(DB, { LT: lt });
+    const all = await read(DB);
+    assert.equal(all.LT, lt);
+    all.Str = 'other';
+    await write(DB, all);
+    assert.equal(await read(`${DB}.LT`), lt);
+  }
   let big = { x: 1 };
   for (let i = 0; i < 30; i++) big = { a: big, b: big };
   await assert.rejects(write(S, big), /more than 1000000 elements/);
@@ -503,7 +512,7 @@ test('S7comm: s7 alarms keeps an alarm before a restart', async () => {
     const got = { a: [], b: [] };
     ep.bridge.on('alarms', (ev) => got[ev.sub].push(ev.snapshot ? 'list' : ev.alarms.map((x) => `${x.id} ${x.state}`).join()));
     await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'a' });
-    await until(() => got.a.length === 1);
+    await until(() => got.a.length >= 1); // two lists can come before the first check
     fakes.fakeS7AlarmBetweenLists(addr, 0x60000001, restart);
     await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'b' });
     await sleep(500);
