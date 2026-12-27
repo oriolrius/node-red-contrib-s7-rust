@@ -395,13 +395,14 @@ test('names: an attribute that is not closed or not readable is an error, not a 
   const src = fixture('TestInst.scl');
   const errors = (s) => new TagNames(`TestInst = DB10\n${s}`, '1500').errors.map((e) => e.error).join('\n');
   assert.equal(errors(src), '');
-  assert.match(errors(src.replace("LibVersion := '1.0'} : TON_TIME", "LibVersion := '1.0' : TON_TIME")), /got "\{"/);
+  assert.match(errors(src.replace("LibVersion := '1.0'} : TON_TIME", "LibVersion := '1.0' : TON_TIME")), /an attribute without its end/);
   assert.match(errors(src.replace("S7_Optimized_Access := 'TRUE'", "S7_Optimized_Access = 'TRUE'")), /cannot read the attribute/);
   const attr = (x) => src.replace("{ S7_Optimized_Access := 'TRUE' }", () => x);
   for (const x of [
     "{ (* S7_Optimized_Access := 'FALSE' *) S7_Optimized_Access := 'TRUE' }",
     "{ S7_Optimized_Access := 'TRUE' // S7_Optimized_Access := 'FALSE'\n }",
     "{ (* it's } *) S7_Optimized_Access := 'TRUE'; Note := 'S7_Optimized_Access := $'FALSE$'' }",
+    "{S7_Optimized_Access// it's } text\n:='TRUE'}",
     "{ S7_Optimized := 'true' } { S7_Optimized_Access := 'TRUE' }",
   ]) {
     const t = new TagNames(`TestInst = DB10\n${attr(x)}`, '1500');
@@ -415,5 +416,10 @@ test('names: an attribute that is not closed or not readable is an error, not a 
     "{ S7_Optimized_Access := TRUE }",
     "{ (* S7_Optimized_Access := 'TRUE' }",
     "{ S7_Optimized_Access := 'TRUE'",
+    "{ // S7_Optimized_Access := 'TRUE' }",
   ]) assert.notEqual(errors(attr(x)), '', x);
+  // the time does not grow with the square of the length
+  const start = process.hrtime.bigint();
+  for (const x of ['//', '(**)', '(*', "'", "'$", '/', '{', '{//', '{(**)', '{(*']) errors(attr(`{${x.repeat(20000)}`));
+  assert.ok(process.hrtime.bigint() - start < 5_000_000_000n);
 });
