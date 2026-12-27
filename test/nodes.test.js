@@ -500,6 +500,39 @@ test('admin API: status and read-only actions', async () => {
   await http.get('/s7rs/status/nope').expect(404);
 });
 
+test('S7comm: diagnostics and diagnostic buffer (S7-300/400)', async () => {
+  const addr = fakes.startFakeS7(960);
+  const [host, port] = addr.split(':');
+  await load({ host, port, cpu: '400' }, [{ id: 'i', type: 's7rs-info', action: 'diagnostics' }]);
+  // a CPU without the lists, like an S7-1500
+  const none = { state: 'RUN', leds: null, cycleTime: null, protection: null, memory: null };
+  assert.deepEqual((await ask('i', {})).payload, none);
+  await assert.rejects(ask('i', { action: 'diagBuffer' }), /not available on this CPU/);
+
+  const szl = (id, len, hex) => fakes.fakeS7Szl(addr, id, len, [...Buffer.from(hex, 'hex')]);
+  szl(0x0074, 4, '000100000004010000050001');
+  szl(0x0222, 28, '11030101c858000a0009001126122710294871510010000800000000');
+  szl(0x0232, 40, `0004000200030003000100000000${'00'.repeat(26)}`);
+  szl(0x0013, 36, `000100010001000000010000000100000000400000008000${'00'.repeat(12)}`);
+  szl(0x01a0, 20, '4562ff0000000000000000002612271027427281253a0101100000000000000026122710274272714302ff68c70000000023772326122710274272'.padEnd(120, '0'));
+  assert.deepEqual((await ask('i', {})).payload, {
+    state: 'RUN',
+    leds: { SF: 'off', RUN: 'on', STOP: 'blinking' },
+    cycleTime: { lastMs: 10, minMs: 9, maxMs: 17 },
+    protection: { level: 3, configuredLevel: 3, modeSelector: 'RUN' },
+    memory: [{ name: 'work memory', size: 65536, used: 16384, largestFree: 32768 }],
+  });
+  const buf = (await ask('i', { action: 'diagBuffer', payload: { count: 2 } })).payload;
+  assert.deepEqual(buf.map((e) => [e.id, e.text, e.ob, e.priority]), [
+    ['0x4562', 'STOP: programming error and its OB is not loaded', null, null],
+    ['0x253A', 'DB not loaded', 1, 1],
+  ]);
+  assert.match(buf[0].time, /^2026-12-27T10:27:42\.728/);
+  for (const count of [0, 501]) await assert.rejects(ask('i', { action: 'diagBuffer', payload: { count } }), /count must be 1 to 500/);
+  const http = helper.request();
+  assert.equal((await http.get('/s7rs/call/ep/diagBuffer').expect(200)).body.length, 3);
+});
+
 test('S7CommPlus: check of the PLC certificate (TLS)', async () => {
   const addr = fakes.startFakeS7Plus(true);
   const [host, port] = addr.split(':');

@@ -15,6 +15,7 @@ pub mod clock;
 pub mod control;
 pub mod cpu;
 pub mod cyclic;
+pub mod diag;
 pub mod endpoint;
 pub mod error;
 #[cfg(any(test, feature = "fakecpu"))]
@@ -60,6 +61,7 @@ pub mod fuzzing {
         if let Ok(u) = crate::userdata::parse_userdata(&OwnedReply { rosctr: r.rosctr, param: param.to_vec(), data: data.to_vec() }) {
             // alarm messages and lists, the notifications of cyclic data
             crate::alarms::fuzz(&u.payload);
+            crate::diag::fuzz(&u.payload);
             if let Some(n) = u.payload.get(..2) {
                 let _ = crate::cyclic::parse_payload(&u.payload, u16::from_be_bytes([n[0], n[1]]) as usize);
             }
@@ -94,6 +96,7 @@ pub use blocks::{
 pub use client::{Client, State};
 pub use cpu::{parse_family, parse_tsap, Family, FamilyInfo, FAMILIES};
 pub use cyclic::Cyclic;
+pub use diag::{CycleTime, DiagEvent, Led, LedState, Memory, Protection};
 pub use endpoint::{DataEvent, Endpoint, EndpointConfig, OpenInfo, StatusInfo, Subscription, Supervisor, TagValue};
 pub use error::{Error, Result};
 pub use log::{Level, Log, LogSink};
