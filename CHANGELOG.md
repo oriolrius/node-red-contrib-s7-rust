@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-27
+
 ### Added
 
 - S7comm: tag names. The new field "Tag names" of the endpoint takes `name = address` lines, the symbol
@@ -40,7 +42,7 @@ All notable changes to this project are documented here. The format follows
   S7-1200) goes in several requests, as a read does. Before, it failed with "exceeds PDU limit", and
   the other tags of the message were not written. The PLC program can see the first part before the
   last one.
-- S7comm: an array of `STRING` with an odd length (`DB1.DBB0[2]:string[3]`) uses the addresses of the
+- S7comm: an array of `STRING[n]` where `n` is odd (`DB1.DBB0[2]:string[3]`) uses the addresses of the
   PLC: each element starts at an even byte. Before, the second element and the next ones were wrong.
 - S7comm: a duration with several large parts gives an error. Before, their sum could wrap to 0.
 - S7comm: a number that is too large for `TIME`, `LTIME`, `TOD` or `LTOD` gives an error. Before, it
@@ -424,7 +426,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.0...v1.4.1
