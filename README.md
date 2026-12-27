@@ -268,8 +268,8 @@ Speed = MD4:real                one name = address in each line
 > addresses (use S7CommPlus).
 
 An **instance DB** also needs the source of its FB, and of the FBs and types in it. The IEC timers and
-counters of TIA Portal and the SFB 0 to 5 of STEP 7 (`CTU`, `CTD`, `CTUD`, `TP`, `TON`, `TOF`) need no
-source. An in/out parameter that is a structure, an array or a text is a pointer in the DB: it has no
+counters of TIA Portal and the SFB 0 to 5 of an S7-300/400 (`CTU`, `CTD`, `CTUD`, `TP`, `TON`, `TOF`, also
+with these names in a source of TIA Portal) need no source. An in/out parameter that is a structure, an array or a text is a pointer in the DB: it has no
 value, so read the other members one by one or by structure, not the whole DB. An FB with optimized
 access in an FB without it (also `R_TRIG` and `F_TRIG`) has no address.
 

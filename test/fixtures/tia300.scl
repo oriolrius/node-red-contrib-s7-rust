@@ -1,0 +1,141 @@
+TYPE "TiaUdt"
+VERSION : 0.1
+   STRUCT
+      u1 : Bool;
+      u2 : Array[1..3] of Byte;
+      u3 : Bool := TRUE;
+   END_STRUCT;
+END_TYPE
+
+DATA_BLOCK "TiaLayout"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+   STRUCT
+      x0 : Bool;
+      m1 : Byte;
+      flags2 : Array[0..1, 0..2] of Bool;
+      m2 : Byte;
+      flags3 : Array[0..1, 0..9] of Bool;
+      m3 : Byte;
+      by3 : Array[0..1, 1..3] of Byte;
+      m4 : Byte;
+      ch : Array[0..2] of Char;
+      m5 : Byte;
+      strs : Array[1..2] of String[5];
+      m6 : Byte;
+      ud : Array[1..2] of "TiaUdt";
+      m7 : Byte;
+      x1 : Bool;
+      st : Struct
+         a : Byte;
+         r : Real;
+      END_STRUCT;
+      dt1 : Date_And_Time;
+      s5 : S5Time;
+      tod1 : Time_Of_Day;
+      last : Bool;
+   END_STRUCT;
+
+BEGIN
+   m1 := BYTE#16#01;
+   flags2[0,0] := FALSE;
+   flags2[0,1] := FALSE;
+   flags2[0,2] := FALSE;
+   flags2[1,0] := TRUE;
+   flags2[1,1] := FALSE;
+   flags2[1,2] := TRUE;
+   m2 := BYTE#16#02;
+   flags3[1,9] := TRUE;
+   m3 := BYTE#16#03;
+   by3[0,1] := BYTE#16#11;
+   by3[1,3] := BYTE#16#23;
+   m4 := BYTE#16#04;
+   ch[2] := ';';
+   m5 := BYTE#16#05;
+   strs[1] := 'one';
+   strs[2] := 'two';
+   m6 := BYTE#16#06;
+   m7 := BYTE#16#07;
+   x1 := TRUE;
+   st.a := BYTE#16#0A;
+   st.r := 1.5;
+   s5 := S5T#2M;
+   tod1 := TOD#01:00:00;
+   last := TRUE;
+
+END_DATA_BLOCK
+
+FUNCTION_BLOCK "TiaSub"
+VERSION : 0.1
+   VAR_INPUT
+      in1 : Bool;
+   END_VAR
+   VAR_OUTPUT
+      out1 : Byte := B#16#51;
+   END_VAR
+   VAR
+      s1 : Bool;
+      s2 : DInt := 52;
+      s3 : Bool := TRUE;
+   END_VAR
+BEGIN
+	#s2 := #s2;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK "TiaFb"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+   VAR_INPUT
+      i1 : Bool := TRUE;
+      iB : Byte := BYTE#16#01;
+      iStr : String[5] := 'in';
+   END_VAR
+
+   VAR_OUTPUT
+      q2 : Bool := TRUE;
+   END_VAR
+
+   VAR_IN_OUT
+      ioI : Int;
+      ioS : String;
+      ioA : Array[0..9] of Int;
+      ioB : Byte;
+   END_VAR
+
+   VAR
+      x1 : Bool := TRUE;
+      u : "TiaUdt";
+      sub : "TiaSub";
+      x2 : Bool := TRUE;
+      ton1 {InstructionName := 'TON'; LibVersion := '1.0'} : TON;
+      m1 : Byte := BYTE#16#11;
+      tp1 {InstructionName := 'TP'; LibVersion := '1.0'} : TP;
+      m2 : Byte := BYTE#16#12;
+      tof1 {InstructionName := 'TOF'; LibVersion := '1.0'} : TOF;
+      m3 : Byte := BYTE#16#13;
+      ctu1 {InstructionName := 'CTU'; LibVersion := '1.0'} : CTU;
+      m4 : Byte := BYTE#16#14;
+      ctd1 {InstructionName := 'CTD'; LibVersion := '1.0'} : CTD;
+      m5 : Byte := BYTE#16#15;
+      ctud1 {InstructionName := 'CTUD'; LibVersion := '1.0'} : CTUD;
+      m6 : Byte := BYTE#16#16;
+      last : Int := 4321;
+   END_VAR
+
+BEGIN
+
+	 #x2 := #x2;
+
+END_FUNCTION_BLOCK
+
+DATA_BLOCK "TiaInst"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+"TiaFb"
+
+BEGIN
+   iStr := 'inst';
+   sub.s2 := -7;
+
+END_DATA_BLOCK
+

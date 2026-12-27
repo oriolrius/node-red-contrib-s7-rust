@@ -111,6 +111,41 @@ test('names: layout of an instance DB of STEP 7 (S7-300)', () => {
   assert.deepEqual(addr(new TagNames('"T","DB 7","SFB 4",""'), 'T.ET'), ['DB7.DBD8:time']);
 });
 
+test('names: sources of TIA Portal for an S7-300: TON, CTU… are SFB 0 to 5', () => {
+  const src = `"TiaLayout" = DB1\n"TiaInst" = DB2\n${fixture('tia300.scl')}`;
+  const t = new TagNames(src, '300');
+  assert.deepEqual(t.errors, []);
+  const want = {
+    iB: 'B1:byte', iStr: 'B2:string[5]', q2: 'X10.0', ioI: 'W12:int', ioB: 'B26:byte', x1: 'X28.0', 'u.u3': 'X36.0', 'sub.s2': 'D44:dint', x2: 'X50.0',
+    'ton1.ET': 'D60:time', m1: 'B74:byte', 'tp1.Q': 'X82.0', m2: 'B98:byte', 'tof1.PT': 'D102:time', m3: 'B122:byte', 'ctu1.CV': 'W130:int', m4: 'B134:byte',
+    'ctd1.LOAD': 'X136.1', m5: 'B146:byte', 'ctud1.QD': 'X152.1', m6: 'B158:byte', last: 'W160:int', // the DB has 162 bytes in the PLC
+  };
+  for (const [name, a] of Object.entries(want)) assert.deepEqual(addr(t, `"TiaInst".${name}`), [`DB2.DB${a}`], name);
+  // the names mean nothing for an S7-1500, and another block with the name makes them unclear
+  assert.match(JSON.stringify(new TagNames(src, '1500').errors), /TON is a block of an S7-300\/400 only/i);
+  assert.match(JSON.stringify(new TagNames(`${src}\n"TON" = DB7`, '300').errors), /ton is a type of the system and also a name/);
+  assert.deepEqual(new TagNames(`"TON","SFB 4","SFB 4",""\n${src}`, '300').errors, []);
+  // in an FB the CPU family is necessary, also with the symbol row: it changes the other addresses
+  for (const cpu of ['', '1200', '1500']) {
+    const u = new TagNames(`"TON","SFB 4","SFB 4",""\n${src}`, cpu);
+    assert.match(JSON.stringify(u.errors), /is a block of an S7-300\/400 only/, cpu);
+    assert.throws(() => u.plan('"TiaInst".last'), cpu);
+  }
+  // a DB of the block itself, with its symbols
+  const direct = (name, sfb, type = sfb, cpu = '300') => new TagNames(`"T","DB 1","SFB ${type}",""\n"${name}","SFB ${sfb}","SFB ${sfb}",""\nDATA_BLOCK DB 1\n${name}\nBEGIN\nEND_DATA_BLOCK`, cpu);
+  for (const [name, n, member, a] of [['CTU', 0, 'CV', 'W6:int'], ['CTD', 1, 'CV', 'W6:int'], ['CTUD', 2, 'CV', 'W6:int'], ['TP', 3, 'ET', 'D8:time'], ['TON', 4, 'ET', 'D8:time'], ['TOF', 5, 'ET', 'D8:time']]) {
+    for (const cpu of ['300', '400', '']) assert.deepEqual(addr(direct(name, n, n, cpu), `T.${member}`), [`DB1.DB${a}`], `${name} ${cpu}`);
+    const other = (n + 1) % 6;
+    assert.match(JSON.stringify(direct(name, n, other).errors), /not a DB of the type SFB/, name); // the type of the DB is another SFB
+    assert.match(JSON.stringify(direct(name, other).errors), /is a type of the system and also a name|not a DB of the type/, name); // the name is another SFB
+    assert.throws(() => direct(name, other).plan(`T.${member}`), name);
+    // the DB has the correct SFB and the name has another one: never the layout of the other SFB
+    for (const cpu of ['', '300', '400', '1200', '1500']) {
+      for (const row of [0, 1, 2, 3, 4, 5].filter((r) => r !== n)) assert.throws(() => direct(name, row, n, cpu).plan(`T.${member}`), `${name} SFB ${row} ${cpu}`);
+    }
+  }
+});
+
 test('names: errors of instance DBs', () => {
   const fb = (body, head = '', name = 'FB 1') => `FUNCTION_BLOCK ${name}\n${head}\n${body}\nBEGIN\n x := 1 ? 2; // code\nEND_FUNCTION_BLOCK\n`;
   const db = 'DATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK';
