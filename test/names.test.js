@@ -2,6 +2,7 @@
 // Unit tests of lib/names.js: the tag names of an S7comm endpoint. The offsets of the
 // fixtures come from the PLC: TestStd.db from an S7-1500 (PLCSIM Advanced, "stdOffset" of
 // the browse and the bytes that each write changes), layout.awl from a CPU 319 (S7-PLCSIM).
+// The same for the instance DBs: TestInst.scl (S7-1500) and instance.awl (CPU 319).
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -72,6 +73,115 @@ test('names: layout of a DB of STEP 7 (S7-300/400: rows of Bool start at a byte)
   for (const [name, a] of Object.entries(JSON.parse(fixture('layout.json')))) assert.deepEqual(addr(t, `Layout.${name}`), [a], name);
   // the same source for an S7-1500: no gap between the rows
   assert.notDeepEqual(addr(new TagNames(src, '1500'), 'Layout.flags2[1,0]'), addr(t, 'Layout.flags2[1,0]'));
+});
+
+test('names: layout of an instance DB of TIA Portal (S7-1500)', () => {
+  const t = new TagNames(`"TestInst" = DB10\n${fixture('TestInst.scl')}`, '1500');
+  assert.deepEqual(t.errors, []);
+  const all = Object.entries(JSON.parse(fixture('TestInst.json')));
+  assert.equal(all.length, 158);
+  for (const [name, a] of all) assert.deepEqual(addr(t, `"TestInst".${name}`), [a], name);
+  assert.equal(t.list().length, all.length);
+  assert.throws(() => t.plan('"TestInst".ioU'), /in\/out pointer has no value/);
+  assert.throws(() => t.plan('"TestInst".ioU.a'), /no member "a"/);
+  assert.throws(() => t.plan('"TestInst".t1'), /no member "t1"/); // VAR_TEMP
+  for (const x of ['rt.Q', 'opt1.o2', 'nest.o.o1']) assert.throws(() => t.plan(`"TestInst".${x}`), /is an FB with optimized access/, x);
+  assert.throws(() => t.plan('"TestInst".C1'), /no member "C1"/); // a constant
+});
+
+test('names: layout of an instance DB of STEP 7 (S7-300)', () => {
+  const src = fixture('instance.awl');
+  const want = {
+    i2: 'X0.1', iB: 'B1:byte', iStr: 'B6:string[5]', q1: 'X14.0', io1: 'X16.0', ioI: 'W18:int', ioB: 'B54:byte', x1: 'X56.0', 'u.b': 'D60:real',
+    'sub.in1': 'X64.0', 'sub.out1': 'B66:byte', 'sub.s2': 'D70:dint', x2: 'X76.0', 'ton1.IN': 'X78.0', 'ton1.PT': 'D80:time', 'ton1.Q': 'X84.0', 'ton1.ET': 'D86:time',
+    m1: 'B100:byte', m2: 'B124:byte', m3: 'B148:byte', 'ctu1.R': 'X150.1', 'ctu1.PV': 'W152:int', 'ctu1.Q': 'X154.0', 'ctu1.CV': 'W156:int', m4: 'B160:byte',
+    'ctd1.LOAD': 'X162.1', 'ctd1.CV': 'W168:int', m5: 'B172:byte', 'ctud1.LOAD': 'X174.3', 'ctud1.QD': 'X178.1', 'ctud1.CV': 'W180:int', m6: 'B184:byte', last: 'W186:int',
+  };
+  const symbols = '"Inst","DB   201","FB   200",""\n"Fb","FB   200","FB   200",""\n"Sub","FB   201","FB   201",""\n"TON","SFB     4","SFB     4",""\n';
+  for (const text of [
+    `Inst = DB201\n${src}`,
+    symbols + src,
+    symbols + src.replace('sub : FB 201', 'sub : "Sub"').replace('ton1 : SFB 4', 'ton1 : "TON"').replace(' FB 200\nBEGIN', ' "Fb"\nBEGIN'),
+    symbols + src.slice(0, src.indexOf('DATA_BLOCK')), // the type of the DB from its symbol
+  ]) {
+    const t = new TagNames(text, '300');
+    assert.deepEqual(t.errors, []);
+    for (const [name, a] of Object.entries(want)) assert.deepEqual(addr(t, `Inst.${name}`), [`DB201.DB${a}`], name);
+  }
+  assert.deepEqual(addr(new TagNames('"T","DB 7","SFB 4",""'), 'T.ET'), ['DB7.DBD8:time']);
+});
+
+test('names: errors of instance DBs', () => {
+  const fb = (body, head = '', name = 'FB 1') => `FUNCTION_BLOCK ${name}\n${head}\n${body}\nBEGIN\n x := 1 ? 2; // code\nEND_FUNCTION_BLOCK\n`;
+  const db = 'DATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK';
+  const ok = 'VAR\na : INT;\nEND_VAR';
+  for (const [text, line, re] of [
+    [db, 2, /type "FB1" is not there/],
+    [fb('VAR\na : Variant;\nEND_VAR') + db, 4, /FB1: type Variant is not supported/],
+    [fb(ok, "{ S7_Optimized_Access := 'TRUE' }") + db, 1, /optimized access/],
+    [fb('VAR\na : FB 1;\nEND_VAR') + db, 4, /contains itself/],
+    [fb('VAR_IN_OUT\na : "U";\nEND_VAR') + db, 4, /in\/out parameter a is not supported/],
+    [fb('VAR\nr : ARRAY[0..1] OF R_TRIG;\nEND_VAR') + db, 4, /array of FBs with optimized access/],
+    [fb(ok).replace('END_FUNCTION_BLOCK', '') + db, 1, /END_FUNCTION_BLOCK is missing/],
+    [fb(ok) + fb('VAR\nb : REAL;\na : INT;\nEND_VAR') + db, 9, /two times/],
+    [`"D","DB 1","FB 2",""\n${fb(ok, '', 'FB 2')}${fb(ok)}${db}`, 18, /not a DB of the type FB2/],
+  ]) {
+    const t = new TagNames(text);
+    assert.equal(t.errors[0]?.line, line, text);
+    assert.match(t.errors[0].error, re);
+    assert.throws(() => t.plan('"DB1".a'), /not there, or it has an error/);
+  }
+  // an FB that no DB uses gives no error; a view (AT) has no memory; the sections have a fixed order
+  const t = new TagNames(fb('VAR\na : Variant;\nEND_VAR', '', 'FB 9') + fb('CONST\n n := 5;\nEND_CONST\nVAR\ns : BOOL;\nEND_VAR\nVAR_INPUT\ni : DWORD;\nv AT i : ARRAY[0..31] OF BOOL;\na : BOOL;\nEND_VAR') + db);
+  assert.deepEqual([t.errors, addr(t, '"DB1".a'), addr(t, '"DB1".s')], [[], ['DB1.DBX4.0'], ['DB1.DBX6.0']]);
+});
+
+test('names: an instance DB never gets a wrong layout', () => {
+  const src = fixture('TestInst.scl');
+  const bad = (text, re, tag = 'TestInst.x2') => {
+    const t = new TagNames(text);
+    assert.ok(t.errors.some((e) => re.test(e.error)), `${re}: ${JSON.stringify(t.errors)}`);
+    assert.throws(() => t.plan(tag), /not there, or it has an error/);
+  };
+  const noBegin = (x) => x.split('DATA_BLOCK').map((y, i) => (i ? y : y.replace(/^BEGIN$/gm, ''))).join('DATA_BLOCK');
+  // a declaration without its end
+  const open = src.replace(/s3 : Bool;\s+END_VAR/, 's3 : Bool;');
+  assert.notEqual(open, src);
+  bad(`TestInst = DB10\n${open}`, /TestSubFb: /);
+  bad(`TestInst = DB10\n${noBegin(open)}`, /TestSubFb: /); // SCL of STEP 7 has no BEGIN
+  assert.deepEqual(addr(new TagNames(`TestInst = DB10\n${noBegin(src)}`), 'TestInst.x2'), ['DB10.DBX76.0']);
+  for (const x of ['VAR_TEMP', 'VAR CONSTANT']) bad(`D = DB1\nFUNCTION_BLOCK FB 1\n${x}\na : INT;\nBEGIN\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK`, /FB1: /, 'D.a');
+  bad('D = DB1\nFUNCTION_BLOCK FB 1\nVAR\na : INT;\nEND_VAR\n(* not closed\nVAR_INPUT\nb : INT;\nEND_VAR\nBEGIN\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK', /FB1: /, 'D.a');
+  // the same with comments around the words, or after a section that is not in the DB
+  const at = (x) => src.indexOf('VAR', src.indexOf('out1 : Byte;') + 25) + x;
+  assert.equal(src.slice(at(0), at(3)), 'VAR');
+  bad(`TestInst = DB10\n${noBegin(open.replace(/VAR(\s+s1 : Bool;)/, '(* statics *) VAR$1'))}`, /TestSubFb: /);
+  for (const x of ['VAR_TEMP\n tmp : INT;\n', 'VAR CONSTANT\n k : INT := 5;\n']) {
+    const y = src.slice(0, at(0)) + x + src.slice(at(0));
+    bad(`TestInst = DB10\n${y}`, /TestSubFb: END_VAR is missing before VAR/);
+    assert.deepEqual(addr(new TagNames(`TestInst = DB10\n${y.replace(x, `${x}END_VAR\n`)}`), 'TestInst.x2'), ['DB10.DBX76.0']);
+  }
+  // words of the language in comments and texts say nothing
+  const words = 'FUNCTION_BLOCK FB 1\nTITLE = it\'s a VAR (* "title"\nVERSION : 0.1\n(* VAR\nBEGIN *)\n(* in *) VAR_INPUT // END_VAR BEGIN\nname : STRING[4] := \'BEGIN\';\nversion : INT;\nEND_VAR\n#VAR := 1; (* VAR *) // VAR\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK';
+  const w = new TagNames(words);
+  assert.deepEqual([w.errors, addr(w, '"DB1".name'), addr(w, '"DB1".version')], [[], ['DB1.DBB0:string[4]'], ['DB1.DBW6:int']]);
+  assert.deepEqual(addr(new TagNames('DATA_BLOCK DB 1 STRUCT\nname : INT;\na : INT;\nEND_STRUCT;\nBEGIN\nEND_DATA_BLOCK'), '"DB1".a'), ['DB1.DBW2:int']);
+  // a symbol with its own number
+  assert.deepEqual(addr(new TagNames('"D","DB 1","SFB 4",""\n"SFB4","SFB 4","SFB 4",""'), 'D.ET'), ['DB1.DBD8:time']);
+  // an FB of the user with the name of a block of the system
+  const user = src.replace(/FUNCTION_BLOCK "TestSubFb"[\s\S]*?END_FUNCTION_BLOCK/, '').replaceAll('"TestSubFb"', 'FB 7');
+  bad(`TestInst = DB10\n"IEC_TIMER","FB 7","FB 7",""\n${user}`, /type "FB7" is not there/);
+  bad(`TestInst = DB10\n${user.replaceAll('FB 7', '"IEC_TIMER"')}`, /type "IEC_TIMER" is not there/);
+  // arrays that are too large
+  const arr = (type, dim) => `"D","DB 1","FB 2",""\nFUNCTION_BLOCK FB 1\nVAR\nt : R_TRIG;\nEND_VAR\nBEGIN\nEND_FUNCTION_BLOCK\nFUNCTION_BLOCK FB 2\nVAR\na : ARRAY[${dim}] OF ${type};\nEND_VAR\nBEGIN\nEND_FUNCTION_BLOCK`;
+  bad(arr('FB 1', '0..65535,0..65535'), /optimized access is not supported/, 'D.a');
+  bad(arr('TIMER', '0..65535,0..65535'), /too large/, 'D.a');
+  assert.deepEqual(new TagNames(arr('TIMER', '0..99')).list(), []);
+  // a tag with the name of an FB before the dot
+  const t = new TagNames('"Pump","FB 1","FB 1",""\n"Pump.speed","MW 4","INT",""');
+  assert.deepEqual(addr(t, 'Pump.speed'), ['MW4:int']);
+  // the DB of a timer
+  assert.deepEqual(addr(new TagNames('T1 = DB3\nDATA_BLOCK "T1"\n{InstructionName := \'TON_TIME\'; S7_Optimized_Access := \'FALSE\' }\nVERSION : 1.0\nNON_RETAIN\nTON_TIME\n\nBEGIN\nEND_DATA_BLOCK'), 'T1.ET'), ['DB3.DBD8:time']);
 });
 
 test('names: errors of the sources', () => {
@@ -279,4 +389,37 @@ test('names: values of structures', () => {
   assert.deepEqual(pick(plan.tags[1], [1, true, 'q', null], []), { value: { x: true, s: 'q' } });
   assert.match(pick(plan.tags[1], [1, null, null, null], [undefined, 'e1', 'e2']).error, /^DB1\.b\[1\]: e1 \(and 1 more\)$/);
   assert.match(pick(plan.tags[2], [], []).error, /no member "nope"/);
+});
+
+test('names: an attribute that is not closed or not readable is an error, not a wrong address', () => {
+  const src = fixture('TestInst.scl');
+  const errors = (s) => new TagNames(`TestInst = DB10\n${s}`, '1500').errors.map((e) => e.error).join('\n');
+  assert.equal(errors(src), '');
+  assert.match(errors(src.replace("LibVersion := '1.0'} : TON_TIME", "LibVersion := '1.0' : TON_TIME")), /an attribute without its end/);
+  assert.match(errors(src.replace("S7_Optimized_Access := 'TRUE'", "S7_Optimized_Access = 'TRUE'")), /cannot read the attribute/);
+  const attr = (x) => src.replace("{ S7_Optimized_Access := 'TRUE' }", () => x);
+  for (const x of [
+    "{ (* S7_Optimized_Access := 'FALSE' *) S7_Optimized_Access := 'TRUE' }",
+    "{ S7_Optimized_Access := 'TRUE' // S7_Optimized_Access := 'FALSE'\n }",
+    "{ (* it's } *) S7_Optimized_Access := 'TRUE'; Note := 'S7_Optimized_Access := $'FALSE$'' }",
+    "{S7_Optimized_Access// it's } text\n:='TRUE'}",
+    "{ S7_Optimized := 'true' } { S7_Optimized_Access := 'TRUE' }",
+  ]) {
+    const t = new TagNames(`TestInst = DB10\n${attr(x)}`, '1500');
+    assert.deepEqual(t.errors, [], x);
+    assert.deepEqual(addr(t, 'TestInst.bC'), ['DB10.DBX244.2'], x);
+  }
+  for (const x of [
+    "{ S7_Optimized_Access := 'FALSE'; S7_Optimized_Access := 'TRUE' }",
+    "{ S7_Optimized_Access := 'TRUE' } { S7_Optimized_Access := 'FALSE' }",
+    "{ S7_Optimized_Access := 'TRUE' 'FALSE' }",
+    "{ S7_Optimized_Access := TRUE }",
+    "{ (* S7_Optimized_Access := 'TRUE' }",
+    "{ S7_Optimized_Access := 'TRUE'",
+    "{ // S7_Optimized_Access := 'TRUE' }",
+  ]) assert.notEqual(errors(attr(x)), '', x);
+  // the time does not grow with the square of the length
+  const start = process.hrtime.bigint();
+  for (const x of ['//', '(**)', '(*', "'", "'$", '/', '{', '{//', '{(**)', '{(*']) errors(attr(`{${x.repeat(20000)}`));
+  assert.ok(process.hrtime.bigint() - start < 5_000_000_000n);
 });

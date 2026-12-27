@@ -932,11 +932,15 @@ impl Device for PlusDev {
                 J::Array(
                     l.iter()
                         .map(|v| {
-                            json!({
+                            let mut o = json!({
                                 "name": v.name, "type": s7plus::softdt::softdatatype_name(v.softdatatype), "softdatatype": v.softdatatype,
-                                "address": v.addr.to_string(), "maxLen": v.max_len,
-                                "optOffset": v.opt_offset, "optBit": v.opt_bit, "stdOffset": v.non_opt_offset, "stdBit": v.non_opt_bit,
-                            })
+                                "address": v.addr.to_string(), "maxLen": v.max_len, "optOffset": v.opt_offset, "optBit": v.opt_bit,
+                            });
+                            if !v.no_std {
+                                o["stdOffset"] = json!(v.non_opt_offset);
+                                o["stdBit"] = json!(v.non_opt_bit);
+                            }
+                            o
                         })
                         .collect(),
                 )
