@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-27
+
 ### Added
 
 - `s7 info` with an S7-300/400: actions `compress` (compress the memory) and `copyRamToRom` (copy the
@@ -455,7 +457,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.2...v1.5.0
