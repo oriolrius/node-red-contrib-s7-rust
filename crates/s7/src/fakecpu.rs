@@ -81,6 +81,8 @@ pub struct State {
     pub upload_chunk: usize,
     /// the answer to SZL 0x0000
     pub szl_id_list: Vec<u16>,
+    /// more SZLs: id -> (record length, records), the same for each index
+    szl: HashMap<u16, (u16, Vec<u8>)>,
     /// 10-byte clock record
     pub clock: Vec<u8>,
     /// SZL 0x0424 mode: 0x08 RUN, 0x04 STOP
@@ -274,6 +276,7 @@ impl FakeCpu {
             cyclic_jobs: 0,
             cyclic_mute_from: 0,
             cyclic_drop: Duration::ZERO,
+            szl: HashMap::new(),
             alarms_on: false,
             alarms: Vec::new(),
             alarm_between: Vec::new(),
@@ -386,6 +389,10 @@ impl FakeCpu {
     /// Closes the connection this long after the answer to a subscribe.
     pub fn set_cyclic_drop(&self, d: Duration) {
         self.lock().cyclic_drop = d;
+    }
+    /// Records of one more SZL.
+    pub fn set_szl(&self, id: u16, rec_len: u16, recs: &[u8]) {
+        self.lock().szl.insert(id, (rec_len, recs.to_vec()));
     }
     /// The password of the protection level, as sent (masked).
     pub fn set_password(&self, masked: &[u8]) {
@@ -1036,7 +1043,10 @@ fn szl_payload(sh: &Shared, data: &[u8]) -> (Option<Vec<u8>>, u16) {
             r[3] = sh.st.lock().unwrap().state;
             recs = r;
         }
-        _ => return (None, 0xD401),
+        _ => match sh.st.lock().unwrap().szl.get(&id) {
+            Some((n, r)) => (rec_len, recs) = (*n as usize, r.clone()),
+            None => return (None, 0xD401),
+        },
     }
     let mut d = vec![(id >> 8) as u8, id as u8, (idx >> 8) as u8, idx as u8, 0, rec_len as u8, 0, (recs.len() / rec_len) as u8];
     d.extend(recs);

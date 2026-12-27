@@ -977,6 +977,12 @@ mod fakes {
         with_s7(&addr, |f| f.set_password(&masked));
     }
 
+    /// Records of one more SZL of the fake classic CPU.
+    #[napi]
+    pub fn fake_s7_szl(addr: String, id: u16, rec_len: u16, records: Vec<u8>) {
+        with_s7(&addr, |f| f.set_szl(id, rec_len, &records));
+    }
+
     /// Password requests of the fake classic CPU: true = accepted.
     #[napi]
     pub fn fake_s7_logins(addr: String) -> Vec<bool> {

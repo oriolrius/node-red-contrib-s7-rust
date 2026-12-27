@@ -84,7 +84,7 @@ Then restart Node-RED. The nodes are in the **network** category of the palette.
 | `s7 write` | Writes the tag of the node, the tag in `msg.topic`, or `msg.payload = {tag: value, …}` in one request. |
 | `s7 watch` | Sends only the changes. Mode "read cyclically": a Rust thread reads the tags at an interval, with an optional conditional rate ("Fast while" a tag is true). Mode "PLC subscription" (S7CommPlus, and S7comm with an S7-300/400): the PLC sends the values. |
 | `s7 alarms` | S7CommPlus and S7-300/400: a message when a PLC alarm comes or goes (alarm subscription; the active alarms at start). `msg.ack` acknowledges alarms. |
-| `s7 info` | Diagnostics. Both protocols: `status`, `cpuState`. S7comm: `identify`, `szl`, `szlList`, `clock`, `setClock`, `syncClock`, `blocks`, `listBlocks`, `blockInfo`, `alarms`, `acknowledge`. S7CommPlus: `info`, `certificate`, `dbs`, `browse`, `alarms`, `limits`, `resolve`, `links`. |
+| `s7 info` | Diagnostics. Both protocols: `status`, `cpuState`. S7comm: `identify`, `diagnostics` (LEDs, cycle time, protection, memory), `diagBuffer` (diagnostic buffer, S7-300/400), `szl`, `szlList`, `clock`, `setClock`, `syncClock`, `blocks`, `listBlocks`, `blockInfo`, `alarms`, `acknowledge`. S7CommPlus: `info`, `certificate`, `dbs`, `browse`, `alarms`, `limits`, `resolve`, `links`. |
 | `s7 bsend` | Sends `msg.payload` as a block to a PLC `BRCV` (S7 connection, protocol "S7 partner"). Writes to the PLC. |
 | `s7 brcv` | A message for each block of a PLC `BSEND` (S7 connection, protocol "S7 partner"). |
 | `s7 usend` | Sends `msg.payload` (one to four areas) to a PLC `URCV` (S7 connection, protocol "S7 partner"); not acknowledged. Writes to the PLC. |
@@ -121,7 +121,8 @@ This map shows each protocol function and where it is available. It is strict: a
 | Read Var | job 0x04, multi-item, split at the PDU size, near tags merged ("gap") | ✅ | `s7 read`, `s7 watch` |
 | Write Var | job 0x05, multi-item, split at the PDU size | ✅ | `s7 write` |
 | Memory areas | I (0x81), Q (0x82), M (0x83), DB (0x84), peripheral PI/PQ (0x80), T (0x1D), C (0x1C), V (= DB1) | ✅ | all |
-| Read SZL | userdata group 4 (CPU functions), multi-part replies | ✅ | `s7 info`: `szl`, `szlList`, `identify`, `cpuState` |
+| Read SZL | userdata group 4 (CPU functions), multi-part replies | ✅ | `s7 info`: `szl`, `szlList`, `identify`, `cpuState`, `diagnostics` |
+| Diagnostic buffer | SZL 0x01A0, with a text for the common events (S7-300/400; a simulated S7-1500 answers that it does not have it) | ✅ | `s7 info`: `diagBuffer` |
 | Read clock | userdata group 7 (time functions) | ✅ | `s7 info`: `clock` |
 | Set clock | userdata group 7 (time functions) | ✅ | `s7 info`: `setClock`, `syncClock` (refused by the admin API) |
 | List blocks | userdata group 3 (block functions): count per type, list of one type | ✅ | `s7 info`: `blocks`, `listBlocks` |
@@ -286,7 +287,10 @@ Import them in the editor: **Menu → Import → Examples → node-red-contrib-s
 | 01 - Read and write (S7comm) | cyclic read to an object, single and multi-tag writes |
 | 02 - Watch with conditional rate | change-only watch, faster while a tag is true |
 | 03 - S7CommPlus symbolic access | symbols and absolute addresses in one read, browse |
-| 04 - PLC diagnostics | `status`, `cpuState`, `identify` |
+| 04 - PLC diagnostics | `status`, `cpuState`, `identify`, `diagnostics`, `diagBuffer` |
+| 05 - S7CommPlus alarms | alarm messages and acknowledgement |
+| 06 - BSEND and BRCV | data blocks from and to a PLC program |
+| 07 - USEND and URCV | areas without acknowledgement from and to a PLC program |
 
 All examples use the address `192.168.0.1`. Change it in the endpoint.
 

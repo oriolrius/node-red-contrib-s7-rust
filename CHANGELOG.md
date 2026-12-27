@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
   error "is a struct, give a member", "is a DB, give a member" or "needs an index".
 - Rust crate `s7plus`: `Client::resolve_symbol`, module `tree` (`Symbol`, `Group`, `Shape`) and
   `encode_plc_items`. Rust crate `s7`: `Val::Obj`.
+- `s7 info` with S7comm: action `diagnostics` (LEDs, cycle time of OB1, protection level, position
+  of the mode selector, memory) and action `diagBuffer {count}` (the last entries of the diagnostic
+  buffer of an S7-300/400, with a text for the common events, for example why the CPU is in STOP).
+  Both only read, so the admin API permits them. Tested with a CPU 319-3 and a CPU 414-3 in
+  S7-PLCSIM V5.4. A simulated S7-1500 gives only the state and the LEDs.
+- Rust crate `s7`: module `diag` (`Conn::diag_buffer`, `leds`, `cycle_time`, `protection`, `memory`).
 
 ### Fixed
 
