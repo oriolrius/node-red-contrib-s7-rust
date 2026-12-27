@@ -42,7 +42,7 @@ All notable changes to this project are documented here. The format follows
   S7-1200) goes in several requests, as a read does. Before, it failed with "exceeds PDU limit", and
   the other tags of the message were not written. The PLC program can see the first part before the
   last one.
-- S7comm: an array of `STRING` with an odd length (`DB1.DBB0[2]:string[3]`) uses the addresses of the
+- S7comm: an array of `STRING[n]` where `n` is odd (`DB1.DBB0[2]:string[3]`) uses the addresses of the
   PLC: each element starts at an even byte. Before, the second element and the next ones were wrong.
 - S7comm: a duration with several large parts gives an error. Before, their sum could wrap to 0.
 - S7comm: a number that is too large for `TIME`, `LTIME`, `TOD` or `LTOD` gives an error. Before, it
