@@ -16,6 +16,9 @@
     characters. It is sent on each connection, masked but not encrypted: other devices on the
     network can read it. When the CPU refuses it, the endpoint stays disconnected and tries again
     after 30 seconds. It is stored as a Node-RED credential.</p>
+  <p>Allow compress and copy RAM to ROM (S7-300/400): off by default. When it is on, each
+    <code>s7 info</code> node with this endpoint can use the actions <code>compress</code> and
+    <code>copyRamToRom</code>, also through <code>msg.action</code>. See the help of <code>s7 info</code>.</p>
   <h4>Tag names (S7comm)</h4>
   <p>S7comm knows only addresses. With names, a node can use <code>Speed</code>,
     <code>"Motors".pump[2].speed</code> or a whole structure as with S7CommPlus. Write or paste these

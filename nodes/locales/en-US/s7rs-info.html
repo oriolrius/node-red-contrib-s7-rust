@@ -40,6 +40,13 @@
     <li><code>blocks</code>, <code>listBlocks {type}</code>, <code>blockInfo {type, number}</code></li>
     <li><code>alarms</code>: active alarms (S7-300/400); <code>acknowledge {ids, all}</code>: as with
       S7CommPlus (<b>writes to the PLC</b>), also returns <code>failed</code></li>
+    <li><code>compress</code>: moves the blocks in the memory of an S7-300/400 together, so that the
+      free memory is one area. <b>Changes the memory of the PLC.</b></li>
+    <li><code>copyRamToRom</code>: copies the work memory of an S7-300/400 to the load memory. <b>The
+      actual values of the DBs replace their load values, and this cannot be undone.</b> Make a backup
+      of the PLC first. Do not use it in a cycle: the memory card has a limited number of writes. An open
+      endpoint refuses a second copy in less than 60 seconds; another endpoint for the same PLC, or a deploy of
+      the endpoint, starts its own time.</li>
   </ul>
   <h4>S7CommPlus</h4>
   <ul>
@@ -61,6 +68,11 @@
       <li><code>links {rid, aid}</code>: the objects that a relation of an object points to (for
         example rid 8, aid 2667: the active alarm instances).</li>
   </ul>
-  <p><code>setClock</code> and <code>syncClock</code> change the PLC clock. STOP/START of the CPU and
+  <p><code>setClock</code> and <code>syncClock</code> change the PLC clock. <code>compress</code> and
+    <code>copyRamToRom</code> work only when the endpoint allows them. <code>{done: true}</code> says only
+    that the CPU answered without an error, not that the node checked the memory. Tested with a simulated S7-300
+    (S7-PLCSIM), which does not show its load memory, and not with a real CPU: check the first copy with STEP 7.
+    The node waits 15 seconds or the timeout of the endpoint, the longer one. When the CPU refuses them (for example, some CPUs take them only in STOP), the node gives the error. After an error
+    "not confirmed", check the PLC: it can have done it. STOP/START of the CPU and
     block upload are not available.</p>
 </script>

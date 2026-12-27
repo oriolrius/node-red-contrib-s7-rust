@@ -67,6 +67,7 @@ module.exports = function (RED) {
       reconnectMs: intOrUndef(config.reconnect) || 5000,
       gap: intOrUndef(config.gap),
       littleEndian: config.byteOrder === 'little',
+      memoryFunctions: config.memoryFunctions === true,
     };
     if (params.protocol === 's7' && String(config.names || '').trim()) {
       params.names = new TagNames(config.names, params.cpu);

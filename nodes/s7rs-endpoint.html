@@ -19,6 +19,7 @@
       gap: { value: 5 },
       byteOrder: { value: 'big' },
       names: { value: '' },
+      memoryFunctions: { value: false },
       logLevel: { value: 'warn' },
       tsap: { value: 'SIMATIC-ROOT-HMI' },
       tls: { value: false },
@@ -47,6 +48,7 @@
         $('.s7rs-plus').toggle(plus);
         const s7300 = proto === 's7' && /^[34]00$/.test($('#node-config-input-cpu').val());
         $('.s7rs-password').toggle(plus || s7300);
+        $('.s7rs-memory').toggle(s7300);
         $('.s7rs-tsap').toggle(!plus);
         $('.s7rs-partner').toggle(partner);
         $('.s7rs-tls').toggle(tls);
@@ -228,6 +230,11 @@
   <div class="form-row s7rs-password">
     <label for="node-config-input-password"><i class="fa fa-lock"></i> <span data-i18n="s7rs-endpoint.label.password"></span></label>
     <input type="password" id="node-config-input-password" data-i18n="[placeholder]s7rs-endpoint.placeholder.password" />
+  </div>
+  <div class="form-row s7rs-memory">
+    <label for="node-config-input-memoryFunctions">&nbsp;</label>
+    <input type="checkbox" id="node-config-input-memoryFunctions" style="width: auto; display: inline-block" />
+    <span data-i18n="s7rs-endpoint.label.memoryFunctions"></span>
   </div>
   <div class="form-row">
     <label for="node-config-input-logLevel" data-i18n="s7rs-endpoint.label.logLevel"></label>

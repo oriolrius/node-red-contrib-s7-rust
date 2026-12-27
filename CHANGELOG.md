@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `s7 info` with an S7-300/400: actions `compress` (compress the memory) and `copyRamToRom` (copy the
+  work memory to the load memory). They are off by default: allow them in the endpoint. Tested with a
+  simulated S7-300 (CPU 319, S7-PLCSIM V5.4), which accepts both but does not show its load memory: the
+  result of the copy is not checked, and nothing was tested with a real CPU. Rust crate `s7`: `Conn::compress` and `Conn::copy_ram_to_rom`.
+
 ## [1.7.0] - 2026-12-27
 
 ### Added
