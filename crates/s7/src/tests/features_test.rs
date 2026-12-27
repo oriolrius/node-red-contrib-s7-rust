@@ -212,6 +212,10 @@ fn poller_fixed_and_read_after_write() {
     p.write("MW2:int", "-5").unwrap();
     let v = value(&p, "MW2:int");
     assert!(v.value == "-5" && v.quality == Quality::Good, "read-after-write value = {v:?}");
+    // a typed write: a text of a list can have a comma
+    let list = crate::Val::List(["a,b", "xyz"].map(|s| crate::Val::Str(s.into())).to_vec());
+    p.write_value("DB1.DBB0[2]:string[3]", &list).unwrap();
+    assert_eq!(f.mem(crate::wire::AREA_DB, 1)[..11], *b"\x03\x03a,b\0\x03\x03xyz");
     wait_for("several scans", || p.metrics()[0].cycles >= 4);
     let m = &p.metrics()[0];
     assert!(
