@@ -242,9 +242,11 @@ test('S7CommPlus: structures, arrays of structures and whole DBs', async () => {
   assert.equal(db.Str, 'a,b');
   assert.deepEqual(db.SA[0], { x: 1, y: 0.5 });
   assert.ok(Object.hasOwn(db, '__proto__') && Object.getPrototypeOf(db) === Object.prototype);
-  Object.defineProperty(db, '__proto__', { value: 7, enumerable: true, configurable: true, writable: true });
-  await write(DB, db);
-  assert.deepEqual(await read(DB), db);
+  // JSON.parse makes it an own member too
+  const changed = JSON.parse(JSON.stringify(db).replace('"__proto__":0', '"__proto__":7'));
+  assert.notDeepEqual(changed, db);
+  await write(DB, changed);
+  assert.deepEqual(await read(DB), changed);
 
   // a wrong member: nothing of the structure is written
   await assert.rejects(write(S, { x: 9, z: 1 }), /"Data_block_1"\.S\.z: no such member/);
@@ -256,7 +258,10 @@ test('S7CommPlus: structures, arrays of structures and whole DBs', async () => {
   await assert.rejects(write(S, { x: [21], y: 8 }), /S\.x: needs one value/);
   await assert.rejects(write(DB, { Str: 'x', Arr: [[1, 2], 3, 4, 5] }), /Arr: needs one value/);
   await assert.rejects(write(DB, { Str: 'x', LT: '1e30' }), /LT: .*out of range/);
+  await assert.rejects(write(DB, { Str: 'x', Real1: '1e400' }), /Real1: .*out of range/);
   assert.equal(await read(`${DB}.Str`), 'a,b');
+  await write(DB, { LT: 40000000000.5 }); // more than 2^55 ns
+  assert.equal(await read(`${DB}.LT`), 40000000000.5);
   let big = { x: 1 };
   for (let i = 0; i < 30; i++) big = { a: big, b: big };
   await assert.rejects(write(S, big), /more than 1000000 elements/);

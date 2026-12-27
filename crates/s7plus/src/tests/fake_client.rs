@@ -842,8 +842,23 @@ fn encode_items() {
     for bad in ["1e30", "-1e30", "9223372036854775807", "nan", "inf", "9223372036854.8"] {
         assert!(encode_plc(&Tag::of_type(SDT_LTIME), bad).is_err(), "{bad}");
     }
-    assert!(encode_plc(&Tag::of_type(SDT_REAL), "1e39").is_err());
-    assert!(encode_plc(&Tag::of_type(SDT_REAL), "inf").is_ok());
+    for (ms, ns) in [
+        ("40000000000.5", 40_000_000_000_500_000),
+        ("-9223372036854.775808", i64::MIN),
+        ("9223372036854.775807", i64::MAX),
+        ("0.0000005", 1),
+        ("-1.", -1_000_000),
+    ] {
+        let t = Tag::of_type(SDT_LTIME);
+        assert_eq!(decode_plc(&t, &encode_plc(&t, ms).unwrap()).unwrap(), PlcValue::Duration(ns), "{ms}");
+    }
+    assert!(encode_plc(&Tag::of_type(SDT_LTIME), "9223372036854.775808").is_err());
+    for (t, big) in [(SDT_REAL, "1e39"), (SDT_REAL, "1e400"), (SDT_REAL, "-1e400"), (SDT_LREAL, "1e400")] {
+        assert!(encode_plc(&Tag::of_type(t), big).is_err(), "{big}");
+        for ok in ["inf", "-inf", "Infinity", "nan"] {
+            assert!(encode_plc(&Tag::of_type(t), ok).is_ok(), "{ok}");
+        }
+    }
     let t = Tag::of_type(SDT_LTIME);
     let v = encode_plc(&t, "1500.25").unwrap();
     assert_eq!(decode_plc(&t, &v).unwrap(), PlcValue::Duration(1_500_250_000));

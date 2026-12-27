@@ -272,8 +272,20 @@ impl Writer {
         self.svlq64(v as i64);
     }
 
-    /// Signed 64-bit VLQ in the compact form.
+    /// Signed 64-bit VLQ in the compact form. A value that does not fit in 8
+    /// octets with 7 bits (with sign) has a 9th octet with 8 bits.
     pub fn svlq64(&mut self, mut v: i64) {
+        if v.unsigned_abs() > 0x007f_ffff_ffff_ffff {
+            let mut tmp = [0u8; 9];
+            tmp[8] = v as u8;
+            v >>= 8;
+            for i in (0..=7).rev() {
+                tmp[i] = (v & 0x7f) as u8 | 0x80;
+                v >>= 7;
+            }
+            self.raw(&tmp);
+            return;
+        }
         let mut tmp = [0u8; 10];
         let mut n = 0;
         loop {
