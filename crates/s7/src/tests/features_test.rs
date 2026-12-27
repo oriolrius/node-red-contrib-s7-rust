@@ -50,7 +50,7 @@ fn families() {
         (Family::S71500, "MB0:lint", true),
         (Family::S71200, "MB0:dt", false),
         (Family::S71500, "MB0:dt", true),
-        (Family::S71200, "MB0:string[220]", false),
+        (Family::S71200, "MB0:string[254]", true),
     ];
     for (f, tag, ok) in cases {
         let tg = parse_tag(tag).unwrap();

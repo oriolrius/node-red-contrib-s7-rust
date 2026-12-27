@@ -300,7 +300,11 @@ pub fn decode(t: Type, b: &[u8]) -> Result<String> {
 /// Turns a text value into bytes for writing.
 pub fn encode(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
     // a space is a part of a text
-    let s = if matches!(t, Type::Char | Type::String | Type::WChar | Type::WString) { s } else { s.trim() };
+    let s = match t {
+        Type::String | Type::WString => s,
+        Type::Char | Type::WChar if s.chars().count() == 1 => s,
+        _ => s.trim(),
+    };
     if types_ext::is_ext(t) {
         return types_ext::encode_ext(t, s, str_len);
     }
@@ -315,7 +319,6 @@ pub fn encode(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
         Type::SInt => b[0] = textfmt::parse_int(s, 8)? as i8 as u8,
         Type::Char => {
             // one character, or its code ("65")
-            let s = if s.chars().count() > 1 { s.trim() } else { s };
             let mut c = s.chars();
             b[0] = match (c.next(), c.next()) {
                 (Some(c), None) => to_latin1(c)?,

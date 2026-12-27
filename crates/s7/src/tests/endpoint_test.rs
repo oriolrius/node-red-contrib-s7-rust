@@ -23,6 +23,31 @@ fn open(addr: &str, cpu: &str) -> Endpoint {
     Endpoint::open("c1", &cfg, &Log::discard()).unwrap().0
 }
 
+/// Values larger than the PDU go in several requests; a refused part is an
+/// error of its tag only.
+#[test]
+fn write_larger_than_the_pdu() {
+    let f = FakeCpu::new(240);
+    f.add_db(5, 300);
+    let addr = f.start();
+    let ep = open(&addr, "1200");
+    let text = "x".repeat(253) + "ñ";
+    let list = Val::List((0..200).map(|i| Val::Int(i * 1000)).collect());
+    let items = [
+        ("DB1.DBB100:string[254]".to_string(), Val::Str(text.clone())),
+        ("DB1.DBD400[200]:dint".to_string(), list.clone()),
+        ("DB5.DBB100[400]:byte".to_string(), Val::List(vec![Val::Int(7); 400])),
+        ("MW10:int".to_string(), Val::Int(5)),
+    ];
+    let errs = ep.write_values(&items).unwrap();
+    assert_eq!(errs.iter().map(Option::is_some).collect::<Vec<_>>(), [false, false, true, false], "{errs:?}");
+    let tags: Vec<String> = items.iter().map(|i| i.0.clone()).collect();
+    let r = ep.read_tags_detailed(&tags).0;
+    assert_eq!(r[0].value, Some(Val::Str(text)));
+    assert_eq!(r[1].value, Some(list));
+    assert_eq!(r[3].value, Some(Val::Int(5)));
+}
+
 #[test]
 fn read_write_values() {
     let f = FakeCpu::new(480);

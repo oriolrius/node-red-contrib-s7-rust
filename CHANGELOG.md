@@ -30,6 +30,11 @@ All notable changes to this project are documented here. The format follows
   not in Latin-1 (`€`) gives an error: use `WSTRING`.
 - S7comm: a write of a text keeps the spaces at its start and end, and an array of `CHAR` or `STRING`
   can have elements with a comma or a space.
+- S7comm: a `STRING` can have 254 characters (before, more than 210 was refused, also `DB1,S0.254`).
+- S7comm: a write of an array or text that is larger than the PDU (212 bytes with most S7-300 and
+  S7-1200) goes in several requests, as a read does. Before, it failed with "exceeds PDU limit", and
+  the other tags of the message were not written. The PLC program can see the first part before the
+  last one.
 - S7comm: an array of `STRING` with an odd length (`DB1.DBB0[2]:string[3]`) uses the addresses of the
   PLC: each element starts at an even byte. Before, the second element and the next ones were wrong.
 - S7comm: a duration with several large parts gives an error. Before, their sum could wrap to 0.

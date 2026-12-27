@@ -554,6 +554,14 @@ mod fast_path_tests {
         for (s, b) in [("1, 2", b"12"), ("A, B", b"AB"), ("65, 66", b"AB"), (" ,A", b" A")] {
             assert_eq!(tag.value(s).unwrap(), b, "{s}");
         }
+        let tag = parse_tag("DB1.DBB0[2]:wchar").unwrap();
+        for (s, b) in [("A, B", b"\0A\0B"), (" ,A", b"\0 \0A")] {
+            assert_eq!(tag.value(s).unwrap(), b, "{s}");
+        }
+        let one = |t: &str, s: &str| parse_tag(t).unwrap().value(s).unwrap();
+        assert_eq!(one("DB1.DBW0:wchar", " ñ "), [0, 0xf1]);
+        assert_eq!(one("DB1.DBW0:wchar", " "), [0, 0x20]);
+        assert_eq!(one("DB1.DBB0:char", " ñ "), [0xf1]);
     }
 
     /// The hot paths of value_from / json_value give what the text path gives.

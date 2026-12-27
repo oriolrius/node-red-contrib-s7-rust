@@ -682,28 +682,46 @@ impl Conn {
     // ---- write ----------------------------------------------------------------
 
     /// Writes values[i] to items[i] with WriteVar (function 0x05), splitting into
-    /// several requests when the PDU requires it. Errors are per item.
+    /// several requests when the PDU requires it, and a byte item larger than the
+    /// PDU into chunks (the PLC can use the first ones before the last one comes).
+    /// Errors are per item.
     pub fn write<V: AsRef<[u8]>>(&mut self, items: &[Item], values: &[V]) -> Result<Vec<Option<Error>>> {
         if items.len() != values.len() {
             return Err(local("items and values differ in length"));
         }
         let pdu = self.max_pdu as usize;
         let limit = pdu.saturating_sub(PDU_OVERHEAD);
+        // no cut inside a number of 8 bytes or less
+        let chunk = if limit >= 8 { limit & !7 } else { limit.max(1) };
+        let mut req: Vec<Item> = Vec::with_capacity(items.len());
+        let mut data: Vec<&[u8]> = Vec::with_capacity(items.len());
+        let mut owner: Vec<usize> = Vec::with_capacity(items.len());
         for (i, it) in items.iter().enumerate() {
-            let n = values[i].as_ref().len();
-            if n != it.size() {
-                return Err(local(format!("item {i}: value has {n} bytes, item needs {}", it.size())));
+            let v = values[i].as_ref();
+            if v.len() != it.size() {
+                return Err(local(format!("item {i}: value has {} bytes, item needs {}", v.len(), it.size())));
             }
-            if it.size() > limit {
+            if it.size() <= limit {
+                req.push(*it);
+                data.push(v);
+                owner.push(i);
+                continue;
+            }
+            if it.kind() != TS_BYTE {
                 return Err(local(format!("item {i}: {} bytes exceeds PDU limit {limit}", it.size())));
+            }
+            for (k, part) in v.chunks(chunk).enumerate() {
+                req.push(Item { start: it.start + (k * chunk) as u32, count: part.len() as u16, ..*it });
+                data.push(part);
+                owner.push(i);
             }
         }
         let mut errs = vec![None; items.len()];
         let mut start = 0;
-        while start < items.len() {
+        while start < req.len() {
             let (mut size, mut end) = (10 + 2usize, start);
-            while end < items.len() {
-                let n = items[end].size();
+            while end < req.len() {
+                let n = req[end].size();
                 let add = 12 + 4 + n + n % 2;
                 if size + add > pdu || end - start == 255 {
                     break;
@@ -712,11 +730,12 @@ impl Conn {
                 end += 1;
             }
             if end == start {
-                return Err(local(format!("item {start} does not fit in PDU {pdu}")));
+                return Err(local(format!("item {} does not fit in PDU {pdu}", owner[start])));
             }
-            let batch = self.write_batch(&items[start..end], &values[start..end])?;
+            let batch = self.write_batch(&req[start..end], &data[start..end])?;
             for (k, e) in batch.into_iter().enumerate() {
-                errs[start + k] = e;
+                let err = &mut errs[owner[start + k]];
+                *err = err.take().or(e);
             }
             start = end;
         }

@@ -69,10 +69,10 @@ impl Family {
     }
 
     /// Connection defaults (S7-200 local/remote TSAP 0x4D57; CPU
-    /// rack/slot) and the type limits per family (STRING max 210,
+    /// rack/slot) and the type limits per family (STRING max 254,
     /// DT only 300/400/1500, LINT 1500, LREAL 1200/1500, no T/C on 1200/1500).
     pub fn info(self) -> FamilyInfo {
-        let d = FamilyInfo { max_string: 210, ..Default::default() };
+        let d = FamilyInfo { max_string: 254, ..Default::default() };
         match self {
             Family::S7200 => FamilyInfo { slot: 1, link_type: 0x01, local_tsap: 0x4D57, remote_tsap: 0x4D57, has_timers_ctr: true, ..d },
             Family::S7300 => FamilyInfo { slot: 2, link_type: 0x01, has_timers_ctr: true, has_dt: true, ..d },
