@@ -24,6 +24,7 @@
       "certName": "Certificate name",
       "username": "User",
       "password": "Password",
+      "memoryFunctions": "Allow compress and copy RAM to ROM (changes the memory of the PLC)",
       "logLevel": "Log"
     },
     "protocol": {

@@ -614,6 +614,16 @@ impl Conn {
         Ok(OwnedReply { rosctr: r.rosctr, param: self.buf[r.param].to_vec(), data: self.buf[r.data].to_vec() })
     }
 
+    /// round_trip_owned without data for a service that the CPU answers late: it waits
+    /// `min`, or the request timeout when that is longer.
+    pub(crate) fn round_trip_slow(&mut self, rosctr: u8, params: &[u8], min: Duration) -> Result<OwnedReply> {
+        let t = self.timeout;
+        self.timeout = t.max(min);
+        let r = self.round_trip_owned(rosctr, params, &[]);
+        self.timeout = t;
+        r
+    }
+
     // ---- read -----------------------------------------------------------------
 
     /// Reads all items, splitting them into as many ReadVar requests as the

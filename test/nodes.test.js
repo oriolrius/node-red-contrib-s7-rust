@@ -526,6 +526,40 @@ test('S7comm: password of the protection level (S7-300 fake)', async () => {
   assert.deepEqual(fakes.fakeS7Logins(t.addr), []);
 });
 
+test('S7comm: compress and copy RAM to ROM only when the endpoint allows them', async () => {
+  const info = [{ id: 'i', type: 's7rs-info', action: 'compress' }];
+  const start = async (ep) => {
+    const addr = fakes.startFakeS7(240);
+    const [host, port] = addr.split(':');
+    await load({ host, port, ...ep }, info);
+    return addr;
+  };
+  const both = (re) => Promise.all(['compress', 'copyRamToRom'].map((action) => assert.rejects(ask('i', { action }), re)));
+  let addr = await start({ cpu: '300' }); // an endpoint of an older version has no such option
+  await both(/memory functions are off/);
+  assert.deepEqual(fakes.fakeS7MemoryOps(addr), []);
+  await helper.unload();
+  addr = await start({ cpu: '1500', memoryFunctions: true });
+  await both(/only for an S7-300\/400/);
+  assert.deepEqual(fakes.fakeS7MemoryOps(addr), []);
+  await helper.unload();
+  addr = await start({ cpu: '300', memoryFunctions: true });
+  assert.deepEqual((await ask('i', {})).payload, { done: true });
+  fakes.fakeS7MemoryLost(addr, true);
+  await assert.rejects(ask('i', { action: 'compress' }), /not confirmed/);
+  assert.deepEqual(fakes.fakeS7MemoryOps(addr), ['_GARB', '_GARB']); // not sent again
+  fakes.fakeS7MemoryLost(addr, false);
+  assert.deepEqual((await ask('i', { action: 'copyRamToRom' })).payload, { done: true });
+  await assert.rejects(ask('i', { action: 'copyRamToRom' }), /wait \d+ s more/);
+  assert.deepEqual(fakes.fakeS7MemoryOps(addr), ['_GARB', '_GARB', '_MODU EP']);
+  await helper.unload();
+  addr = await start({ cpu: '400', memoryFunctions: true });
+  fakes.fakeS7MemoryRefused(addr, 0x8304);
+  await both(/not allowed in this CPU state/);
+  await assert.rejects(ask('i', { action: 'copyRamToRom' }), /not allowed in this CPU state/); // no pause after a refusal
+  assert.deepEqual(fakes.fakeS7MemoryOps(addr), []);
+});
+
 test('S7comm: s7 alarms (S7-300 fake)', async () => {
   const addr = fakes.startFakeS7(240);
   const [host, port] = addr.split(':');
@@ -679,7 +713,7 @@ test('admin API: status and read-only actions', async () => {
   assert.equal(st.body.state, 'connected');
   const cpu = await http.get('/s7rs/call/ep/cpuState').expect(200);
   assert.equal(cpu.body.state, 'RUN');
-  await http.get('/s7rs/call/ep/setClock').expect(400);
+  for (const a of ['setClock', 'compress', 'copyRamToRom']) await http.get(`/s7rs/call/ep/${a}`).expect(400);
   await http.get('/s7rs/status/nope').expect(404);
 });
 

@@ -91,6 +91,10 @@ pub struct State {
     pub stops: usize,
     /// true = cold start
     pub starts: Vec<bool>,
+    /// memory services done ("_GARB", "_MODU EP")
+    pub memory_ops: Vec<String>,
+    /// what the CPU does with a memory service
+    pub memory_answer: MemoryAnswer,
     pub follow_ups: usize,
     /// cyclic data (Userdata group 2) like an S7-300; false: 0x8104
     pub cyclic: bool,
@@ -124,6 +128,17 @@ impl State {
     pub fn mem(&mut self, area: u8, db: u16) -> &mut Vec<u8> {
         self.mem.get_mut(&(area, db)).expect("no such area")
     }
+}
+
+/// What the fake CPU does with a memory service.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MemoryAnswer {
+    /// Does it and answers after this time.
+    Done(Duration),
+    /// Refuses it with this error (class and code).
+    Refused(u16),
+    /// Does it and closes the connection without an answer.
+    Lost,
 }
 
 struct Shared {
@@ -268,6 +283,8 @@ impl FakeCpu {
             blocks: Vec::new(),
             stops: 0,
             starts: Vec::new(),
+            memory_ops: Vec::new(),
+            memory_answer: MemoryAnswer::Done(Duration::ZERO),
             follow_ups: 0,
             cyclic: false,
             password: Vec::new(),
@@ -791,7 +808,20 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, n: usize) {
                 let al = be16(&param[8..]) as usize;
                 let sl = param[10 + al] as usize;
                 let svc = &param[11 + al..11 + al + sl];
-                if svc != b"P_PROGRAM" {
+                if matches!((svc, &param[10..10 + al]), (b"_GARB", b"") | (b"_MODU", b"EP")) {
+                    let answer = sh.st.lock().unwrap().memory_answer;
+                    if let MemoryAnswer::Refused(e) = answer {
+                        reply_err(0x03, r, (e >> 8) as u8, e as u8, &param[..1], &[])
+                    } else {
+                        let op = String::from_utf8_lossy(&[svc, b" ", &param[10..10 + al]].concat()).trim_end().to_string();
+                        sh.st.lock().unwrap().memory_ops.push(op);
+                        match answer {
+                            MemoryAnswer::Done(d) => std::thread::sleep(d),
+                            _ => return,
+                        }
+                        reply(0x03, r, if al == 0 { &[0x28, 0x02] } else { &[0x28] }, &[])
+                    }
+                } else if svc != b"P_PROGRAM" {
                     reply_err(0x03, r, 0xD2, 0x04, &param[..1], &[])
                 } else {
                     let was = {

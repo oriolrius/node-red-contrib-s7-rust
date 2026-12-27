@@ -4,12 +4,13 @@
 
 use std::time::Duration;
 
-use super::{dial_fake, hex, unhex};
+use super::{dial_fake, hex, opts, unhex};
 use crate::addr::parse_tag;
 use crate::blocks::{block_file, encode_s7_timestamp, upload_filename, upload_param, upload_start_param, BlockType};
-use crate::control::{plc_start_param, plc_stop_param};
+use crate::client::Client;
+use crate::control::{compress_param, copy_ram_to_rom_param, plc_start_param, plc_stop_param};
 use crate::cpu::{parse_family, Family};
-use crate::fakecpu::{Block, FakeCpu, AREA_FLAGS as FAKE_FLAGS};
+use crate::fakecpu::{Block, FakeCpu, MemoryAnswer, AREA_FLAGS as FAKE_FLAGS};
 use crate::textfmt::{make_date, Zone};
 use crate::types::{decode, encode, native, Native, Type};
 use crate::userdata::{userdata_next, userdata_req, GROUP_BLOCK, GROUP_CPU, UD_TS_OCTET};
@@ -72,6 +73,8 @@ fn job_golden_params() {
         ("stop", hex(&plc_stop_param()), "290000000000".to_string() + "09" + &pp),
         ("hot start", hex(&plc_start_param(false)), "28000000000000fd0000".to_string() + "09" + &pp),
         ("cold start", hex(&plc_start_param(true)), "28000000000000fd00024320".to_string() + "09" + &pp),
+        ("compress", hex(&compress_param()), "28000000000000fd0000".to_string() + "05" + &hex(b"_GARB")),
+        ("copy RAM to ROM", hex(&copy_ram_to_rom_param()), "28000000000000fd00024550".to_string() + "05" + &hex(b"_MODU")),
     ];
     for (name, got, want) in cases {
         assert_eq!(got, want, "{name}");
@@ -177,6 +180,28 @@ fn plc_control_fake() {
     assert!(cn.start_cpu(true).unwrap(), "cold start: already");
     let (stops, starts) = f.control();
     assert_eq!((stops, starts), (2, vec![false, true]));
+}
+
+/// Compress and RAM to ROM: a late answer, a refusal, and no repetition after a lost answer.
+#[test]
+fn memory_services_fake() {
+    let f = FakeCpu::new(240);
+    let addr = f.start();
+    let c = Client::new(DialOptions { timeout: Duration::from_millis(300), ..opts(&addr) }).with_attempts(3);
+    f.lock().memory_answer = MemoryAnswer::Done(Duration::from_millis(600));
+    c.run_once(|cn| cn.compress()).unwrap();
+    c.run_once(|cn| cn.copy_ram_to_rom()).unwrap();
+    assert_eq!(f.lock().memory_ops, ["_GARB", "_MODU EP"]);
+    // the longer time is only for this request
+    assert_eq!(c.run(|cn| Ok(cn.timeout())).unwrap(), Duration::from_millis(300));
+    f.lock().memory_answer = MemoryAnswer::Refused(0x8304);
+    let e = c.run_once(|cn| cn.copy_ram_to_rom()).unwrap_err();
+    assert_eq!(e.protocol(), Some((0x83, 0x04)));
+    assert!(e.to_string().contains("not allowed in this CPU state"), "{e}");
+    f.lock().memory_answer = MemoryAnswer::Lost;
+    let e = c.run_once(|cn| cn.copy_ram_to_rom()).unwrap_err();
+    assert!(e.to_string().contains("not confirmed"), "{e}");
+    assert_eq!(f.lock().memory_ops.len(), 3, "sent again");
 }
 
 /// Write with read-back and N re-writes (node-red "S7 Out" bingo/rewriteCount).

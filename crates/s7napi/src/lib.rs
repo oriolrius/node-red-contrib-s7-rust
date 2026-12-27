@@ -112,6 +112,8 @@ pub struct OpenParams {
     pub pdu: Option<u32>,
     pub gap: Option<i32>,
     pub little_endian: Option<bool>,
+    /// S7-300/400: allows the actions "compress" and "copyRamToRom" (default false).
+    pub memory_functions: Option<bool>,
     pub local_addr: Option<String>,
     // S7CommPlus
     /// "SIMATIC-ROOT-HMI" (default) or "SIMATIC-ROOT-ES"
@@ -1038,6 +1040,25 @@ mod fakes {
     #[napi]
     pub fn fake_s7_logins(addr: String) -> Vec<bool> {
         with_s7(&addr, |f| f.logins()).unwrap_or_default()
+    }
+
+    /// Memory services that the fake classic CPU did.
+    #[napi]
+    pub fn fake_s7_memory_ops(addr: String) -> Vec<String> {
+        with_s7(&addr, |f| f.lock().memory_ops.clone()).unwrap_or_default()
+    }
+
+    /// The fake classic CPU refuses the memory services with this error (class and code).
+    #[napi]
+    pub fn fake_s7_memory_refused(addr: String, code: u16) {
+        with_s7(&addr, |f| f.lock().memory_answer = s7::fakecpu::MemoryAnswer::Refused(code));
+    }
+
+    /// The fake classic CPU does the memory services and closes the connection without an answer.
+    #[napi]
+    pub fn fake_s7_memory_lost(addr: String, on: bool) {
+        use s7::fakecpu::MemoryAnswer::{Done, Lost};
+        with_s7(&addr, |f| f.lock().memory_answer = if on { Lost } else { Done(std::time::Duration::ZERO) });
     }
 
     /// An alarm of the fake classic CPU comes or goes; `sq`: it needs acknowledgement.

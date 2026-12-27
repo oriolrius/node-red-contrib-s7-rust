@@ -124,8 +124,19 @@ pub struct S7Dev {
     last_try: Mutex<Option<Instant>>,
     cyclic: Mutex<CyclicState>,
     alarms: Mutex<AlarmConn>,
+    /// The memory services, or why they are not possible.
+    memory: Result<Mutex<MemoryState>, &'static str>,
     log: Option<LogFn>,
 }
+
+/// The last copy of RAM to ROM: the memory card has a limited number of writes.
+#[derive(Default)]
+struct MemoryState {
+    copied: Option<Instant>,
+}
+
+/// Shortest time between two copies of RAM to ROM.
+const COPY_PAUSE: Duration = Duration::from_secs(60);
 
 /// The alarms (S7-300/400) of the `s7 alarms` nodes: one more connection for
 /// all of them.
@@ -309,7 +320,12 @@ impl S7Dev {
             slot: Some(info.slot as u32),
             link: Some(info.link as u32),
         };
-        let dev = S7Dev { ep: Arc::new(ep), last_try: Mutex::new(None), cyclic: Mutex::default(), alarms: Mutex::default(), log };
+        let memory = match (p.memory_functions.unwrap_or(false), cfg.cpu.as_str()) {
+            (false, _) => Err("the memory functions are off in the endpoint"),
+            (true, "300" | "400") => Ok(Mutex::default()),
+            (true, _) => Err("only for an S7-300/400 (CPU of the endpoint)"),
+        };
+        let dev = S7Dev { ep: Arc::new(ep), last_try: Mutex::new(None), cyclic: Mutex::default(), alarms: Mutex::default(), memory, log };
         Ok((Arc::new(dev), res))
     }
 
@@ -327,6 +343,33 @@ impl S7Dev {
         // not from the read error: a list without a valid tag sends no request
         sub.told = self.ep.client.status().0 != State::Connected;
         Push::Values(out.into_iter().enumerate().collect(), None)
+    }
+
+    /// The memory services. Not repeated after they were sent.
+    fn memory_service(&self, action: &str) -> Result<J, String> {
+        let st = self.memory.as_ref().map_err(|e| format!("{action}: {e}"))?;
+        let mut st = st.lock().unwrap();
+        if action == "compress" {
+            self.run_once(|cn| cn.compress())?;
+        } else {
+            if let Some(left) = st.copied.and_then(|t| COPY_PAUSE.checked_sub(t.elapsed())) {
+                return Err(format!("{action}: wait {} s more: the memory card has a limited number of writes", left.as_secs() + 1));
+            }
+            let mut sent = false;
+            let r = self.ep.client.run_once(|cn| {
+                let n = cn.requests_sent();
+                let r = cn.copy_ram_to_rom();
+                sent |= cn.requests_sent() != n;
+                r
+            });
+            self.ep.publish_state();
+            // no pause when the CPU did not get it, or refused it: nothing was written
+            if sent && !r.as_ref().is_err_and(|e| e.is_device_error()) {
+                st.copied = Some(Instant::now());
+            }
+            r.map_err(|e| e.to_string())?;
+        }
+        Ok(json!({"done": true}))
     }
 
     /// Acknowledges alarms on the alarm connection, or on a new one when no
@@ -577,7 +620,8 @@ impl Device for S7Dev {
 
     /// Actions: status, identify, cpuState, szl {id, index}, szlList, clock,
     /// setClock {time?}, syncClock {thresholdMs}, diagnostics, diagBuffer {count}, blocks, listBlocks {type},
-    /// blockInfo {type, number}, alarms, acknowledge {ids, all}. STOP/START and block upload are not exposed.
+    /// blockInfo {type, number}, alarms, acknowledge {ids, all}, compress, copyRamToRom (when the
+    /// endpoint allows them). STOP/START and block upload are not exposed.
     fn call(&self, action: &str, a: &J) -> Result<J, String> {
         Ok(match action {
             "status" => {
@@ -712,9 +756,10 @@ impl Device for S7Dev {
                 }
                 json!({"sent": ids.iter().map(|i| i.to_string()).collect::<Vec<_>>(), "failed": failed})
             }
+            "compress" | "copyRamToRom" => self.memory_service(action)?,
             x => {
                 return Err(format!(
-                    "unknown action {x:?} for s7 (status, identify, cpuState, szl, szlList, clock, setClock, syncClock, diagnostics, diagBuffer, blocks, listBlocks, blockInfo, alarms, acknowledge)"
+                    "unknown action {x:?} for s7 (status, identify, cpuState, szl, szlList, clock, setClock, syncClock, diagnostics, diagBuffer, blocks, listBlocks, blockInfo, alarms, acknowledge, compress, copyRamToRom)"
                 ))
             }
         })

@@ -131,7 +131,7 @@ This map shows each protocol function and where it is available. It is strict: a
 | PLC STOP | job 0x29, PI service `P_PROGRAM` | 🔒 | — |
 | PLC hot / cold start | job 0x28, PI service `P_PROGRAM` | 🔒 | — |
 | Block download, delete | jobs 0x1A, 0x1B, 0x1C, PI service `_DELE` | ❌ | — |
-| Compress, copy RAM to ROM | PI services `_GARB`, `_MODU` | ❌ | — |
+| Compress, copy RAM to ROM | job 0x28, PI services `_GARB`, `_MODU` (S7-300/400). A simulated S7-300 accepts both, but it does not show its load memory, so the result of the copy is not tested | ✅ | `s7 info`: `compress`, `copyRamToRom` (only when the endpoint allows them; refused by the admin API) |
 | Cyclic data | userdata group 2, subfunctions 1 (subscribe) and 4 (unsubscribe), on its own connection; S7-300/400 only (an S7-1200/1500 answers 0x8104, not supported) | ✅ | `s7 watch` (mode "PLC subscription") |
 | Change-driven data | userdata group 2, subfunction 5 (a simulated S7-300 and S7-400 answer 0x8104, not supported) | ❌ | — |
 | Alarms and messages | userdata group 4: message service, alarm list, acknowledgement; ALARM_S/SQ/D/DQ, ALARM_8, NOTIFY (an S7-1500 answers 0x8104: S7-300/400 only). Tested with a simulated S7-300 and S7-400. The simulated S7-400 refuses the acknowledgement of ALARM, ALARM_8 and ALARM_8P, so this one is not tested | ✅ | `s7 alarms`, `s7 info`: `alarms`, `acknowledge` (S7-1500: over S7CommPlus) |
@@ -331,6 +331,10 @@ All examples use the address `192.168.0.1`. Change it in the endpoint.
 - The nodes **cannot** stop or start the CPU and **cannot** upload blocks. The Rust crates have
   these functions, but the addon does not expose them.
 - `setClock` and `syncClock` change the PLC clock. The admin API refuses them.
+- `compress` and `copyRamToRom` change the memory of an S7-300/400. They are off until you allow them in
+  the endpoint, and the admin API refuses them. `copyRamToRom` replaces the load values of the DBs with
+  the actual values: this cannot be undone, and the memory card has a limited number of writes. Use it by
+  hand, not in a cycle.
 - `s7 alarms` acknowledges alarms when a message with `msg.ack` arrives (a write to the PLC), never
   by itself. `s7 info` action `acknowledge` does the same; the admin API refuses it.
 - `s7 bsend` and `s7 usend` send data to a `BRCV` / `URCV` of the PLC program (the program

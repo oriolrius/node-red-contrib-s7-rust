@@ -1,18 +1,26 @@
-//! PLC control services. DANGEROUS: they change the CPU operating mode and stop
-//! the machine. Only tested against the fake CPU; never use them against a
+//! PLC control and memory services. DANGEROUS: STOP and start change the CPU operating
+//! mode and stop the machine. The memory services change the load memory. Only tested against the fake CPU; never use them against a
 //! production PLC without an explicit operator decision. Frame layouts [std; nodes7, snap7, Wireshark s7comm]:
 //!
 //! ```text
 //! STOP       job 0x29: 29 00 00 00 00 00 <len> "P_PROGRAM"
 //! hot start  job 0x28: 28 00 00 00 00 00 00 FD <arglen BE=0> <len> "P_PROGRAM"
 //! cold start job 0x28: 28 00 00 00 00 00 00 FD 00 02 "C " <len> "P_PROGRAM"
+//! compress   job 0x28: 28 00 00 00 00 00 00 FD 00 00 <len> "_GARB"
+//! RAM to ROM job 0x28: 28 00 00 00 00 00 00 FD 00 02 "EP" <len> "_MODU"
 //! ```
+
+use std::time::Duration;
 
 use crate::error::{io, Result};
 use crate::log::hex_spaced;
 use crate::wire::Conn;
 
 const PI_PROGRAM: &[u8] = b"P_PROGRAM";
+const PI_COMPRESS: &[u8] = b"_GARB";
+const PI_RAM_TO_ROM: &[u8] = b"_MODU";
+/// The CPU answers a memory service only at its end: wait at least this long.
+const MEMORY_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn plc_stop_param() -> Vec<u8> {
     let mut p = vec![0x29, 0x00, 0x00, 0x00, 0x00, 0x00, PI_PROGRAM.len() as u8];
@@ -21,11 +29,22 @@ pub fn plc_stop_param() -> Vec<u8> {
 }
 
 pub fn plc_start_param(cold: bool) -> Vec<u8> {
-    let arg: &[u8] = if cold { b"C " } else { b"" };
+    pi_service_param(PI_PROGRAM, if cold { b"C " } else { b"" })
+}
+
+pub fn compress_param() -> Vec<u8> {
+    pi_service_param(PI_COMPRESS, b"")
+}
+
+pub fn copy_ram_to_rom_param() -> Vec<u8> {
+    pi_service_param(PI_RAM_TO_ROM, b"EP")
+}
+
+fn pi_service_param(name: &[u8], arg: &[u8]) -> Vec<u8> {
     let mut p = vec![0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFD, 0x00, arg.len() as u8];
     p.extend_from_slice(arg);
-    p.push(PI_PROGRAM.len() as u8);
-    p.extend_from_slice(PI_PROGRAM);
+    p.push(name.len() as u8);
+    p.extend_from_slice(name);
     p
 }
 
@@ -52,5 +71,22 @@ impl Conn {
     pub fn start_cpu(&mut self, cold: bool) -> Result<bool> {
         let r = self.round_trip_owned(0x01, &plc_start_param(cold), &[]).map_err(|e| e.context("start"))?;
         control_reply(0x28, &r.param)
+    }
+
+    /// Compresses the memory (PI service _GARB; S7-300/400): the CPU moves the blocks
+    /// together, so that the free memory is one area.
+    pub fn compress(&mut self) -> Result<()> {
+        self.memory_service("compress", &compress_param())
+    }
+
+    /// Copies the work memory to the load memory (PI service _MODU; S7-300/400). The
+    /// actual values of the DBs replace their load values. This cannot be undone.
+    pub fn copy_ram_to_rom(&mut self) -> Result<()> {
+        self.memory_service("copy RAM to ROM", &copy_ram_to_rom_param())
+    }
+
+    fn memory_service(&mut self, what: &str, param: &[u8]) -> Result<()> {
+        let r = self.round_trip_slow(0x01, param, MEMORY_TIMEOUT).map_err(|e| e.context(what))?;
+        control_reply(0x28, &r.param).map(|_| ())
     }
 }
