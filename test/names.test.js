@@ -397,4 +397,23 @@ test('names: an attribute that is not closed or not readable is an error, not a 
   assert.equal(errors(src), '');
   assert.match(errors(src.replace("LibVersion := '1.0'} : TON_TIME", "LibVersion := '1.0' : TON_TIME")), /got "\{"/);
   assert.match(errors(src.replace("S7_Optimized_Access := 'TRUE'", "S7_Optimized_Access = 'TRUE'")), /cannot read the attribute/);
+  const attr = (x) => src.replace("{ S7_Optimized_Access := 'TRUE' }", () => x);
+  for (const x of [
+    "{ (* S7_Optimized_Access := 'FALSE' *) S7_Optimized_Access := 'TRUE' }",
+    "{ S7_Optimized_Access := 'TRUE' // S7_Optimized_Access := 'FALSE'\n }",
+    "{ (* it's } *) S7_Optimized_Access := 'TRUE'; Note := 'S7_Optimized_Access := $'FALSE$'' }",
+    "{ S7_Optimized := 'true' } { S7_Optimized_Access := 'TRUE' }",
+  ]) {
+    const t = new TagNames(`TestInst = DB10\n${attr(x)}`, '1500');
+    assert.deepEqual(t.errors, [], x);
+    assert.deepEqual(addr(t, 'TestInst.bC'), ['DB10.DBX244.2'], x);
+  }
+  for (const x of [
+    "{ S7_Optimized_Access := 'FALSE'; S7_Optimized_Access := 'TRUE' }",
+    "{ S7_Optimized_Access := 'TRUE' } { S7_Optimized_Access := 'FALSE' }",
+    "{ S7_Optimized_Access := 'TRUE' 'FALSE' }",
+    "{ S7_Optimized_Access := TRUE }",
+    "{ (* S7_Optimized_Access := 'TRUE' }",
+    "{ S7_Optimized_Access := 'TRUE'",
+  ]) assert.notEqual(errors(attr(x)), '', x);
 });
