@@ -139,6 +139,10 @@ test('names: sources of TIA Portal for an S7-300: TON, CTU… are SFB 0 to 5', (
     assert.match(JSON.stringify(direct(name, n, other).errors), /not a DB of the type SFB/, name); // the type of the DB is another SFB
     assert.match(JSON.stringify(direct(name, other).errors), /is a type of the system and also a name|not a DB of the type/, name); // the name is another SFB
     assert.throws(() => direct(name, other).plan(`T.${member}`), name);
+    // the DB has the correct SFB and the name has another one: never the layout of the other SFB
+    for (const cpu of ['', '300', '400', '1200', '1500']) {
+      for (const row of [0, 1, 2, 3, 4, 5].filter((r) => r !== n)) assert.throws(() => direct(name, row, n, cpu).plan(`T.${member}`), `${name} SFB ${row} ${cpu}`);
+    }
   }
 });
 
