@@ -136,6 +136,38 @@ test('names: errors of instance DBs', () => {
   assert.deepEqual([t.errors, addr(t, '"DB1".a'), addr(t, '"DB1".s')], [[], ['DB1.DBX4.0'], ['DB1.DBX6.0']]);
 });
 
+test('names: an instance DB never gets a wrong layout', () => {
+  const src = fixture('TestInst.scl');
+  const bad = (text, re, tag = 'TestInst.x2') => {
+    const t = new TagNames(text);
+    assert.ok(t.errors.some((e) => re.test(e.error)), `${re}: ${JSON.stringify(t.errors)}`);
+    assert.throws(() => t.plan(tag), /not there, or it has an error/);
+  };
+  const noBegin = (x) => x.split('DATA_BLOCK').map((y, i) => (i ? y : y.replace(/^BEGIN$/gm, ''))).join('DATA_BLOCK');
+  // a declaration without its end
+  const open = src.replace(/s3 : Bool;\s+END_VAR/, 's3 : Bool;');
+  assert.notEqual(open, src);
+  bad(`TestInst = DB10\n${open}`, /TestSubFb: /);
+  bad(`TestInst = DB10\n${noBegin(open)}`, /TestSubFb: /); // SCL of STEP 7 has no BEGIN
+  assert.deepEqual(addr(new TagNames(`TestInst = DB10\n${noBegin(src)}`), 'TestInst.x2'), ['DB10.DBX76.0']);
+  for (const x of ['VAR_TEMP', 'VAR CONSTANT']) bad(`D = DB1\nFUNCTION_BLOCK FB 1\n${x}\na : INT;\nBEGIN\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK`, /FB1: /, 'D.a');
+  bad('D = DB1\nFUNCTION_BLOCK FB 1\nVAR\na : INT;\nEND_VAR\n(* not closed\nVAR_INPUT\nb : INT;\nEND_VAR\nBEGIN\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK', /FB1: /, 'D.a');
+  // an FB of the user with the name of a block of the system
+  const user = src.replace(/FUNCTION_BLOCK "TestSubFb"[\s\S]*?END_FUNCTION_BLOCK/, '').replaceAll('"TestSubFb"', 'FB 7');
+  bad(`TestInst = DB10\n"IEC_TIMER","FB 7","FB 7",""\n${user}`, /type "FB7" is not there/);
+  bad(`TestInst = DB10\n${user.replaceAll('FB 7', '"IEC_TIMER"')}`, /type "IEC_TIMER" is not there/);
+  // arrays that are too large
+  const arr = (type, dim) => `"D","DB 1","FB 2",""\nFUNCTION_BLOCK FB 1\nVAR\nt : R_TRIG;\nEND_VAR\nBEGIN\nEND_FUNCTION_BLOCK\nFUNCTION_BLOCK FB 2\nVAR\na : ARRAY[${dim}] OF ${type};\nEND_VAR\nBEGIN\nEND_FUNCTION_BLOCK`;
+  bad(arr('FB 1', '0..65535,0..65535'), /optimized access is not supported/, 'D.a');
+  bad(arr('TIMER', '0..65535,0..65535'), /too large/, 'D.a');
+  assert.deepEqual(new TagNames(arr('TIMER', '0..99')).list(), []);
+  // a tag with the name of an FB before the dot
+  const t = new TagNames('"Pump","FB 1","FB 1",""\n"Pump.speed","MW 4","INT",""');
+  assert.deepEqual(addr(t, 'Pump.speed'), ['MW4:int']);
+  // the DB of a timer
+  assert.deepEqual(addr(new TagNames('T1 = DB3\nDATA_BLOCK "T1"\n{InstructionName := \'TON_TIME\'; S7_Optimized_Access := \'FALSE\' }\nVERSION : 1.0\nNON_RETAIN\nTON_TIME\n\nBEGIN\nEND_DATA_BLOCK'), 'T1.ET'), ['DB3.DBD8:time']);
+});
+
 test('names: errors of the sources', () => {
   const errors = (text) => new TagNames(text).errors.map((e) => `${e.line} ${e.error}`);
   const db = (head, body) => `DATA_BLOCK "D"\n${head}\nSTRUCT\n${body}\nEND_STRUCT;\nBEGIN\nEND_DATA_BLOCK`;
