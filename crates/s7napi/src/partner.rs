@@ -8,7 +8,6 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use napi::threadsafe_function::ThreadsafeFunctionCallMode;
 use serde_json::{json, Value as J};
 
 use s7::partner::{Area, Message, Partner, MAX_AREAS, MAX_BLOCK};
@@ -98,7 +97,7 @@ impl PartnerDev {
         if s.0 != st || s.1 != detail {
             *s = (st, detail.clone());
             drop(s);
-            self.status.call((self.id.clone(), st.to_string(), detail), ThreadsafeFunctionCallMode::NonBlocking);
+            self.status.send(st, &detail);
         }
     }
 

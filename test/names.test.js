@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+process.env.S7RS_NAPI = process.env.S7RS_NAPI || path.join(__dirname, '.bin', 's7napi-test.node');
 const { TagNames, planAll, pick } = require('../lib/names');
 
 const fixture = (f) => fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8');
@@ -14,7 +15,7 @@ const addr = (t, name) => t.plan(name).addrs;
 
 test('names: name = address lines', () => {
   const t = new TagNames(
-    ['// a comment', '# too', 'Speed = MD4:real', '"Motor on" = %M 10.3 // text', 'raw=DB1.DBB0[4]:byte', 'Old = DB1,INT4', 'M1 = MW8', '', 'bad line', 'x = hello', 'speed = MW2'].join('\r\n'),
+    ['// a comment', '# too', 'Speed = MD4:real', '"Motor on" = %M 10.3 // text', 'raw=DB1.DBB0[4]:byte', 'Old = DB1,INT4', 'M1 = MW8', '', 'bad line', 'x = hello', 'Two = MW2', 'speed = MD4:real', 'two = MW4'].join('\r\n'),
   );
   assert.deepEqual(addr(t, 'Speed'), ['MD4:real']);
   assert.deepEqual(addr(t, 'sPEED'), ['MD4:real']);
@@ -23,7 +24,9 @@ test('names: name = address lines', () => {
   assert.deepEqual(addr(t, 'Old'), ['DB1,INT4']);
   assert.deepEqual(addr(t, '"M1"'), ['MW8']);
   for (const a of ['MW8', 'MD4:real', 'DB1.DBX0.1', 'DB1,INT4', 'T5', 'IW64', 'unknown', '"DB_X".a']) assert.equal(t.plan(a), null, a);
-  assert.deepEqual(t.errors.map((e) => e.line), [9, 10, 11]);
+  assert.deepEqual(t.errors.map((e) => e.line), [9, 10, 13]);
+  assert.throws(() => t.plan('Two'), /two times/); // no one knows which address is correct
+  assert.throws(() => t.plan('x'), /not an address/);
   assert.deepEqual(t.list()[0], { name: 'Speed', address: 'MD4:real' });
 });
 
@@ -82,6 +85,89 @@ test('names: errors of the sources', () => {
   assert.match(errors('DATA_BLOCK DB 1\nSTRUCT\na : INT;')[0], /END_DATA_BLOCK is missing/);
   const self = 'TYPE "T"\nSTRUCT\na : "T";\nEND_STRUCT;\nEND_TYPE\nDATA_BLOCK DB 1\n"T"\nBEGIN\nEND_DATA_BLOCK';
   assert.match(errors(self)[0], /contains itself/);
+});
+
+const source = (body, name = 'DB 1') => `DATA_BLOCK ${name}\nSTRUCT\n${body}\nEND_STRUCT;\nBEGIN\nEND_DATA_BLOCK`;
+const lines = (t) => t.errors.map((e) => e.line);
+
+test('names: an address without quotes is never a name', () => {
+  const t = new TagNames(`"DB1,REAL4" = MD20:real\n"MW10.12" = MW2\n"T5" = MW4\n${source('b0 : BYTE;\nx : INT;\nb1 : BYTE;')}`);
+  assert.deepEqual(t.errors, []);
+  for (const a of ['DB1,REAL4', 'MW10.12', 'T5', 'DB1.b1']) assert.equal(t.plan(a), null, a);
+  assert.deepEqual(addr(t, '"DB1,REAL4"'), ['MD20:real']);
+  assert.deepEqual(addr(t, 'sym:T5'), ['MW4']);
+  assert.deepEqual(addr(t, '"DB1".b1'), ['DB1.DBB4:byte']);
+  // each name of the list gives its address
+  for (const { name, address } of t.list()) assert.deepEqual(addr(t, name), [address], name);
+});
+
+test('names: a wrong declaration disables the DB', () => {
+  for (const [body, line] of [
+    ['a : INT\nb : REAL; c : INT;', 4],
+    ['a : INT := 5\nb : REAL; c : INT;', 4],
+    ['x : INT; a : STRING[-2]; b : INT;', 3],
+    ['x : INT; a : STRING["10"]; b : INT;', 3],
+    ['a : STRING[255];', 3],
+    ['a : WSTRING[0];', 3],
+    ['a : ARRAY[0..1] OF INT DINT; b : INT;', 3],
+    ['a AT b : INT;', 3],
+  ]) {
+    const t = new TagNames(source(body));
+    assert.deepEqual(lines(t), [line], body);
+    assert.throws(() => t.plan('"DB1".c'), /not there, or it has an error/);
+  }
+  const t = new TagNames(source('a : TIME_OF_DAY := TOD#1:0:0.000;\nb : ARRAY[1..2] OF INT := 1, 2;\nc : DATE_AND_TIME := DT#26-1-2-3:4:5.6;\nd : INT;'));
+  assert.deepEqual([t.errors, addr(t, '"DB1".d')], [[], ['DB1.DBW16:int']]);
+});
+
+test('names: two definitions disable the name', () => {
+  const one = source('a : INT;');
+  const two = source('b : REAL;\na : INT;');
+  for (const [text, tags] of [
+    [`${one}\n${two}`, ['"DB1".a']],
+    [`M = DB1\n${one}\n${source('b : REAL;\na : INT;', '"M"')}`, ['"DB1".a', 'M.a']],
+    [`M = DB1\nN = DB1\n${source('a : INT;', '"M"')}\n${source('b : REAL;\na : INT;', '"N"')}`, ['"DB1".a', 'M.a', 'N.a']],
+    [`${one}\n${source('a : INT')}`, ['"DB1".a']], // the second one has an error
+    [`${one}\nDATA_BLOCK DB 1\nSTRUCT\nb : REAL;`, ['"DB1".a']], // the second one is not complete
+    [`TYPE "U"\nSTRUCT\na : INT;\nEND_STRUCT;\nEND_TYPE\nTYPE "U"\nSTRUCT\nb : REAL;\na : INT;\nEND_STRUCT;\nEND_TYPE\n${source('u : "U";')}`, ['"DB1".u.a']],
+    ['M = DB1\nM = DB2\n' + source('a : INT;', '"M"'), ['M.a']],
+  ]) {
+    const t = new TagNames(text);
+    assert.ok(t.errors.length, text);
+    for (const tag of tags) assert.throws(() => t.plan(tag), /error|two times/, `${tag} of ${text}`);
+  }
+  const t = new TagNames(`M = DB1\nN = DB1\n${one}`); // two names of one DB
+  assert.deepEqual([t.errors, addr(t, 'M.a'), addr(t, 'N.a')], [[], ['DB1.DBW0:int'], ['DB1.DBW0:int']]);
+});
+
+test('names: a quoted name with a dot is not a member', () => {
+  const t = new TagNames(`"Pump.speed" = MW8\n"Fan.speed" = MW6\nPump = DB5\n${source('speed : REAL;', '"Pump"')}`);
+  assert.deepEqual(addr(t, 'Pump.speed'), ['DB5.DBD0:real']);
+  assert.deepEqual(addr(t, '"Pump".speed'), ['DB5.DBD0:real']);
+  assert.deepEqual(addr(t, '"Pump.speed"'), ['MW8']);
+  assert.deepEqual(addr(t, 'Fan.speed'), ['MW6']);
+  for (const { name, address } of t.list()) assert.deepEqual(addr(t, name), [address], name);
+});
+
+test('names: the address of a table row comes from its column', () => {
+  const plan = (text, tag) => {
+    const t = new TagNames(text);
+    try {
+      return t.plan(tag).addrs[0];
+    } catch (e) {
+      return e.message;
+    }
+  };
+  const head = 'Name\tData type\tLogical address\tComment\n';
+  assert.match(plan('Run\tBool\t\tM10.0', 'Run'), /no address/);
+  assert.match(plan('Run\tBool\t\t%M10.0', 'Run'), /no data type/);
+  assert.match(plan(`${head}Run\tBool\t\t%M10.0`, 'Run'), /no address/);
+  assert.equal(plan('Run\tM10.0\tBool\t%M20.0', 'Run'), 'M20.0');
+  assert.match(plan('Run\tBool\t%M20.0\t%M10.0', 'Run'), /more than one address/);
+  assert.equal(plan(`${head}Run\tBool\t%M20.0\t%M10.0`, 'Run'), 'M20.0');
+  assert.equal(plan('"Name","Path","Data Type","Logical Address","Comment"\n"Run","MW2","Bool","%M20.0","M1.0"', 'Run'), 'M20.0');
+  assert.match(plan('"Run","text","BOOL","M10.0"', 'Run'), /not an address/);
+  assert.match(plan('Run\t"Motor"\t%M20.0', 'Run'), /not supported/);
 });
 
 test('names: values of structures', () => {

@@ -235,7 +235,7 @@ impl PlusDev {
         if s.0 != st || s.1 != detail {
             *s = (st, detail.clone());
             drop(s);
-            self.status.call((self.id.clone(), st.to_string(), detail), ThreadsafeFunctionCallMode::NonBlocking);
+            self.status.send(st, &detail);
         }
     }
 

@@ -67,6 +67,8 @@ All notable changes to this project are documented here. The format follows
 - S7CommPlus symbols: an `LTIME` or `LTOD` with a fraction of a millisecond has all its digits. When a
   JavaScript number cannot hold them (more than about 100 days with ns), the value is a string, as
   for a large `LINT`. Before, the last digits could change.
+- After a deploy that opens an endpoint again, the nodes could show "disconnected" while the connection
+  was good: the last state of the old connection came after the first states of the new one.
 - S7CommPlus symbols: a write of an `S5TIME` uses the finest time base that holds the value. Before, a
   value that is not a multiple of its time base lost more: 12.34 s was written as 10 s, now as 12.3 s.
 - S7CommPlus symbols: a `TIME`, `LTIME` or `LTOD` outside the 64-bit range and a number too large for a

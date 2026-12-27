@@ -12,6 +12,7 @@ process.env.S7RS_NAPI = process.env.S7RS_NAPI || path.join(__dirname, '.bin', 's
 
 const helper = require('node-red-node-test-helper');
 const { loadAddon, stopAll } = require('../lib/napi-bridge');
+const { TagNames } = require('../lib/names');
 
 // S7RS_NODE_RED=node-red-4 runs the tests on Node-RED 4 (locked alias in devDependencies).
 const RED_MODULE = process.env.S7RS_NODE_RED || 'node-red';
@@ -230,6 +231,14 @@ END_DATA_BLOCK`;
   await until(() => watched.length > before);
   await sleep(150);
   assert.deepEqual(watched.slice(before).map((x) => [x.topic, x.payload]), [['"Motors".m[1]', { run: false, speed: 0, name: '', hist: [4, 5, 6] }]]);
+
+  // each wrong tag of a subscription is in the list, also when two have the same address
+  const bridge = ep.bridge;
+  await bridge.open({ conn: 'c2', host, port: Number(port), cpu: '1500', names: new TagNames('A = DB99999.DBW0\nB = XX\nC = MW2') });
+  const { invalid } = await bridge.subscribe({ conn: 'c2', sub: 's2', tags: ['A', 'a', 'C', 'ZZ9'], condTag: 'ZZ9', intervalMs: 1000 });
+  assert.deepEqual(invalid.map((x) => x.tag).sort(), ['A', 'ZZ9', 'a']);
+  await bridge.unsubscribe('s2');
+  await bridge.close('c2');
 
   const list = (await ask('i', {})).payload;
   assert.deepEqual(list[0], { name: 'Speed', address: 'MD4:real' });
@@ -569,6 +578,22 @@ test('S7comm: s7 alarms (S7-300 fake)', async () => {
 
 // review of #55: an alarm that comes while a second node reads the list, also when
 // the CPU restarts just after it: one message for each node, then the new list
+test('endpoint: a redeploy (same id) does not get the last state of the old connection', async () => {
+  const [host, port] = fakes.startFakeS7(240).split(':');
+  const ep = await load({ host, port }, []);
+  const states = [];
+  ep.bridge.on('status', (e) => e.conn === 'x' && states.push(e.state));
+  for (let i = 0; i < 20; i++) {
+    states.length = 0;
+    await ep.bridge.open({ conn: 'x', host, port: Number(port), protocol: 's7', cpu: '300' });
+    await until(() => states.includes('connected'));
+    await sleep(15);
+    assert.equal(states.at(-1), 'connected', states.join());
+  }
+  await ep.bridge.close('x');
+  await until(() => states.at(-1) === 'disconnected');
+});
+
 test('S7comm: s7 alarms keeps an alarm before a restart', async () => {
   for (const restart of [false, true]) {
     const addr = fakes.startFakeS7(240);
