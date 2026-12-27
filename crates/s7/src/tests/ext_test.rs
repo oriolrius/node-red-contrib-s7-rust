@@ -202,6 +202,12 @@ fn memory_services_fake() {
     let e = c.run_once(|cn| cn.copy_ram_to_rom()).unwrap_err();
     assert!(e.to_string().contains("not confirmed"), "{e}");
     assert_eq!(f.lock().memory_ops.len(), 3, "sent again");
+    // the request comes back: no confirmation
+    f.lock().memory_answer = MemoryAnswer::Echo;
+    for r in [c.run_once(|cn| cn.compress()), c.run_once(|cn| cn.copy_ram_to_rom())] {
+        let e = r.unwrap_err().to_string();
+        assert!(e.contains("not confirmed") && e.contains("unexpected reply type 0x01"), "{e}");
+    }
 }
 
 /// Write with read-back and N re-writes (node-red "S7 Out" bingo/rewriteCount).

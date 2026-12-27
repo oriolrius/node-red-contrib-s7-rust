@@ -534,7 +534,9 @@ test('S7comm: compress and copy RAM to ROM only when the endpoint allows them', 
     await load({ host, port, ...ep }, info);
     return addr;
   };
-  const both = (re) => Promise.all(['compress', 'copyRamToRom'].map((action) => assert.rejects(ask('i', { action }), re)));
+  const both = async (re) => {
+    for (const action of ['compress', 'copyRamToRom']) await assert.rejects(ask('i', { action }), (e) => re.test(e.message) && e.message.includes(action));
+  };
   let addr = await start({ cpu: '300' }); // an endpoint of an older version has no such option
   await both(/memory functions are off/);
   assert.deepEqual(fakes.fakeS7MemoryOps(addr), []);
@@ -545,10 +547,10 @@ test('S7comm: compress and copy RAM to ROM only when the endpoint allows them', 
   await helper.unload();
   addr = await start({ cpu: '300', memoryFunctions: true });
   assert.deepEqual((await ask('i', {})).payload, { done: true });
-  fakes.fakeS7MemoryLost(addr, true);
+  fakes.fakeS7MemoryAnswer(addr, 'lost');
   await assert.rejects(ask('i', { action: 'compress' }), /not confirmed/);
   assert.deepEqual(fakes.fakeS7MemoryOps(addr), ['_GARB', '_GARB']); // not sent again
-  fakes.fakeS7MemoryLost(addr, false);
+  fakes.fakeS7MemoryAnswer(addr, 'done');
   assert.deepEqual((await ask('i', { action: 'copyRamToRom' })).payload, { done: true });
   await assert.rejects(ask('i', { action: 'copyRamToRom' }), /wait \d+ s more/);
   assert.deepEqual(fakes.fakeS7MemoryOps(addr), ['_GARB', '_GARB', '_MODU EP']);
@@ -557,6 +559,9 @@ test('S7comm: compress and copy RAM to ROM only when the endpoint allows them', 
   fakes.fakeS7MemoryRefused(addr, 0x8304);
   await both(/not allowed in this CPU state/);
   await assert.rejects(ask('i', { action: 'copyRamToRom' }), /not allowed in this CPU state/); // no pause after a refusal
+  fakes.fakeS7MemoryAnswer(addr, 'echo'); // the request comes back: no confirmation
+  await both(/not confirmed.*unexpected reply type 0x01/);
+  await assert.rejects(ask('i', { action: 'copyRamToRom' }), /wait \d+ s more/);
   assert.deepEqual(fakes.fakeS7MemoryOps(addr), []);
 });
 

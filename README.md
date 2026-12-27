@@ -334,7 +334,8 @@ All examples use the address `192.168.0.1`. Change it in the endpoint.
 - `compress` and `copyRamToRom` change the memory of an S7-300/400. They are off until you allow them in
   the endpoint, and the admin API refuses them. `copyRamToRom` replaces the load values of the DBs with
   the actual values: this cannot be undone, and the memory card has a limited number of writes. Use it by
-  hand, not in a cycle.
+  hand, not in a cycle. The pause of 60 seconds between two copies is for each open endpoint, not for the
+  PLC. `{done: true}` says that the CPU answered without an error; the node does not check the memory.
 - `s7 alarms` acknowledges alarms when a message with `msg.ack` arrives (a write to the PLC), never
   by itself. `s7 info` action `acknowledge` does the same; the admin API refuses it.
 - `s7 bsend` and `s7 usend` send data to a `BRCV` / `URCV` of the PLC program (the program

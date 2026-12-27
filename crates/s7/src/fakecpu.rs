@@ -139,6 +139,8 @@ pub enum MemoryAnswer {
     Refused(u16),
     /// Does it and closes the connection without an answer.
     Lost,
+    /// Does nothing and sends the request back.
+    Echo,
 }
 
 struct Shared {
@@ -810,7 +812,9 @@ fn handle(sh: Arc<Shared>, mut conn: TcpStream, n: usize) {
                 let svc = &param[11 + al..11 + al + sl];
                 if matches!((svc, &param[10..10 + al]), (b"_GARB", b"") | (b"_MODU", b"EP")) {
                     let answer = sh.st.lock().unwrap().memory_answer;
-                    if let MemoryAnswer::Refused(e) = answer {
+                    if answer == MemoryAnswer::Echo {
+                        reply(0x01, r, param, &[])
+                    } else if let MemoryAnswer::Refused(e) = answer {
                         reply_err(0x03, r, (e >> 8) as u8, e as u8, &param[..1], &[])
                     } else {
                         let op = String::from_utf8_lossy(&[svc, b" ", &param[10..10 + al]].concat()).trim_end().to_string();

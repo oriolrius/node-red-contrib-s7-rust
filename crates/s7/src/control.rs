@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use crate::error::{io, Result};
 use crate::log::hex_spaced;
-use crate::wire::Conn;
+use crate::wire::{Conn, OwnedReply};
 
 const PI_PROGRAM: &[u8] = b"P_PROGRAM";
 const PI_COMPRESS: &[u8] = b"_GARB";
@@ -50,7 +50,12 @@ fn pi_service_param(name: &[u8], arg: &[u8]) -> Vec<u8> {
 
 /// PLC control replies carry an optional second param byte: 0x02 already in
 /// RUN (start), 0x07 already in STOP (stop) [snap7].
-fn control_reply(func: u8, param: &[u8]) -> Result<bool> {
+fn control_reply(func: u8, r: &OwnedReply) -> Result<bool> {
+    let param = &r.param;
+    // only an Ack or Ack-Data confirms it, not a Job (an echo of the request)
+    if !matches!(r.rosctr, 0x02 | 0x03) {
+        return Err(io(format!("unexpected reply type 0x{:02x}", r.rosctr)));
+    }
     if param.is_empty() || param[0] != func {
         return Err(io(format!("unexpected reply param {}", hex_spaced(param))));
     }
@@ -62,7 +67,7 @@ impl Conn {
     /// when the CPU says it was already in STOP.
     pub fn stop_cpu(&mut self) -> Result<bool> {
         let r = self.round_trip_owned(0x01, &plc_stop_param(), &[]).map_err(|e| e.context("stop"))?;
-        control_reply(0x29, &r.param)
+        control_reply(0x29, &r)
     }
 
     /// Runs the CPU (PI service P_PROGRAM, job 0x28): hot start (warm
@@ -70,7 +75,7 @@ impl Conn {
     /// was already in RUN.
     pub fn start_cpu(&mut self, cold: bool) -> Result<bool> {
         let r = self.round_trip_owned(0x01, &plc_start_param(cold), &[]).map_err(|e| e.context("start"))?;
-        control_reply(0x28, &r.param)
+        control_reply(0x28, &r)
     }
 
     /// Compresses the memory (PI service _GARB; S7-300/400): the CPU moves the blocks
@@ -87,6 +92,6 @@ impl Conn {
 
     fn memory_service(&mut self, what: &str, param: &[u8]) -> Result<()> {
         let r = self.round_trip_slow(0x01, param, MEMORY_TIMEOUT).map_err(|e| e.context(what))?;
-        control_reply(0x28, &r.param).map(|_| ())
+        control_reply(0x28, &r).map(|_| ())
     }
 }

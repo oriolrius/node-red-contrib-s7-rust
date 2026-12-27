@@ -1054,11 +1054,17 @@ mod fakes {
         with_s7(&addr, |f| f.lock().memory_answer = s7::fakecpu::MemoryAnswer::Refused(code));
     }
 
-    /// The fake classic CPU does the memory services and closes the connection without an answer.
+    /// What the fake classic CPU does with the memory services: "done", "lost" (does them and
+    /// closes the connection without an answer) or "echo" (sends the request back).
     #[napi]
-    pub fn fake_s7_memory_lost(addr: String, on: bool) {
-        use s7::fakecpu::MemoryAnswer::{Done, Lost};
-        with_s7(&addr, |f| f.lock().memory_answer = if on { Lost } else { Done(std::time::Duration::ZERO) });
+    pub fn fake_s7_memory_answer(addr: String, answer: String) {
+        use s7::fakecpu::MemoryAnswer::{Done, Echo, Lost};
+        let a = match answer.as_str() {
+            "lost" => Lost,
+            "echo" => Echo,
+            _ => Done(std::time::Duration::ZERO),
+        };
+        with_s7(&addr, |f| f.lock().memory_answer = a);
     }
 
     /// An alarm of the fake classic CPU comes or goes; `sq`: it needs acknowledgement.
