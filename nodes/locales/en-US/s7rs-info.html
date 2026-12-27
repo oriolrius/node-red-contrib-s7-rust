@@ -29,7 +29,7 @@
       <code>modeSelector</code>) and <code>memory</code> (bytes). A part is null when the CPU does not
       have it: with S7comm a simulated S7-1500 has only the state and the LEDs.</li>
     <li><code>diagBuffer {count}</code>: the last entries of the diagnostic buffer, the newest first
-      (S7-300/400; default 10): <code>time</code>, <code>id</code>, <code>class</code>, <code>text</code>
+      (S7-300/400; default 10): <code>time</code> (null when the PLC gives no valid time), <code>id</code>, <code>class</code>, <code>text</code>
       (null for an event that this node does not know: see the event id in the STEP 7 help),
       <code>ob</code> and <code>priority</code> of the OB that was active, <code>data</code> (hex)</li>
     <li><code>szlList</code>, <code>szl {id, index}</code>: system status lists (raw data in hex)</li>

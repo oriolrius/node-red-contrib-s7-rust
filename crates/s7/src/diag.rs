@@ -7,7 +7,7 @@
 use crate::error::{io, Result};
 use crate::textfmt::Zone;
 use crate::time::Time;
-use crate::types::dt_time;
+use crate::types::{bcd_byte, dt_time};
 use crate::wire::Conn;
 
 /// One entry of the diagnostic buffer (SZL 0x01A0, 20 bytes): <event id>
@@ -23,6 +23,7 @@ pub struct DiagEvent {
     /// meaning depends on the event.
     pub data: [u8; 8],
     /// CPU time (the CPU has no time zone: local time of this computer).
+    /// None: the entry has no valid time.
     pub time: Option<Time>,
 }
 
@@ -35,10 +36,23 @@ fn parse_buffer(rec_len: usize, recs: &[u8]) -> Result<Vec<DiagEvent>> {
         priority: r[2],
         ob: r[3],
         data: r[4..12].try_into().unwrap(),
-        time: r[12..20].iter().any(|&b| b != 0).then(|| dt_time(&r[12..20], Zone::Local)),
+        time: event_time(&r[12..20]),
     };
     Ok(recs.chunks_exact(rec_len.max(20)).map(event).filter(|e| e.id != 0).collect())
 }
+
+/// A DATE_AND_TIME; None when it is not BCD or not a possible date and time.
+fn event_time(b: &[u8]) -> Option<Time> {
+    let bcd = b[..7].iter().all(|&x| x >> 4 < 10 && x & 0x0F < 10) && b[7] >> 4 < 10;
+    let n = |i: usize| bcd_byte(b[i]) as i8;
+    let year = if b[0] < 0x90 { 2000 } else { 1900 } + n(0) as i16;
+    let ok = bcd && jiff::civil::Date::new(year, n(1), n(2)).is_ok() && n(3) < 24 && n(4) < 60 && n(5) < 60;
+    ok.then(|| dt_time(b, Zone::Local))
+}
+
+/// Errors that have an event of their own when they go: the same id with 8 in
+/// place of 9. A return with a problem (0x38C2, 0x38C5, 0x38CC…) is not here.
+const GONE: [u16; 10] = [0x3821, 0x3822, 0x3823, 0x3842, 0x3861, 0x38B3, 0x38B4, 0x38C1, 0x38C4, 0x38CB];
 
 impl DiagEvent {
     /// The class of the event (first digit of its id).
@@ -58,13 +72,13 @@ impl DiagEvent {
         }
     }
 
-    /// A short text of a common event, None for another one. An asynchronous
-    /// error that went has the text of the error and " (gone)".
+    /// A short text of a common event, None for another one. An error that went
+    /// has the text of the error and " (gone)".
     pub fn text(&self) -> Option<String> {
         if let Some(t) = event_text(self.id) {
             return Some(t.to_string());
         }
-        (self.id & 0xF100 == 0x3000).then(|| event_text(self.id | 0x0100)).flatten().map(|t| format!("{t} (gone)"))
+        GONE.contains(&self.id).then(|| event_text(self.id | 0x0100)).flatten().map(|t| format!("{t} (gone)"))
     }
 }
 
@@ -103,6 +117,18 @@ fn event_text(id: u16) -> Option<&'static str> {
         0x3502 => "OB requested while it still runs",
         0x3505 => "time-of-day interrupt skipped, the clock was set",
         0x3507 => "too many OB requests",
+        0x3854 => "PROFINET IO submodule inserted",
+        0x3855 => "PROFINET IO submodule inserted, but it is not the configured one",
+        0x3856 => "PROFINET IO submodule inserted, but its parameters have an error",
+        0x3863 => "module inserted, but it has a wrong type",
+        0x3864 => "module inserted, but it has a fault (type not readable)",
+        0x3865 => "module inserted, but its parameters have an error",
+        0x38C2 => "expansion rack is back, but it is not as configured",
+        0x38C5 => "distributed I/O: station is back, but with a problem",
+        0x38C6 => "expansion rack is back, but the parameters of a module have an error",
+        0x38C7 => "distributed I/O: station is back, but the parameters of a module have an error",
+        0x38C8 => "distributed I/O: station is back, but it is not as configured",
+        0x38CC => "PROFINET IO device is back, but with a problem",
         0x3921 => "backup battery of the central rack failed",
         0x3922 => "backup voltage of the central rack failed",
         0x3923 => "24 V supply of the central rack failed",
@@ -117,6 +143,8 @@ fn event_text(id: u16) -> Option<&'static str> {
         0x39CA => "PROFINET IO system failed",
         0x39CB => "PROFINET IO device failed",
         0x39CC => "PROFINET IO device error",
+        0x39CD => "PROFINET IO device is back, but it is not as configured",
+        0x39CE => "PROFINET IO device is back, but the parameters of a module have an error",
         0x4300 => "power on, with backup",
         0x4301 => "STOP to STARTUP",
         0x4302 => "STARTUP to RUN",
@@ -139,17 +167,17 @@ fn event_text(id: u16) -> Option<&'static str> {
         0x4547 => "STOP: process image management",
         0x4548 => "STOP: I/O management",
         0x4555 => "no restart, monitoring time elapsed",
-        0x4562 => "STOP: programming error and its OB is not loaded",
-        0x4563 => "STOP: I/O access error and its OB is not loaded",
+        0x4562 => "STOP: programming error, and its OB is not loaded or cannot run",
+        0x4563 => "STOP: I/O access error, and its OB is not loaded or cannot run",
         0x4567 => "STOP: H event",
-        0x4568 => "STOP: time error and its OB is not loaded",
-        0x456A => "STOP: diagnostic interrupt and its OB is not loaded",
-        0x456B => "STOP: module removed or inserted and the OB is not loaded",
-        0x456C => "STOP: CPU hardware fault and its OB is not loaded",
-        0x456D => "STOP: program sequence error and its OB is not loaded",
-        0x456E => "STOP: communication error and its OB is not loaded",
-        0x456F => "STOP: rack failure and its OB is not loaded",
-        0x4570 => "STOP: hardware interrupt and its OB is not loaded",
+        0x4568 => "STOP: time error, and its OB is not loaded or cannot run",
+        0x456A => "STOP: diagnostic interrupt, and its OB is not loaded or cannot run",
+        0x456B => "STOP: module removed or inserted, and its OB is not loaded or cannot run",
+        0x456C => "STOP: CPU hardware fault, and its OB is not loaded or cannot run",
+        0x456D => "STOP: program sequence error, and its OB is not loaded or cannot run",
+        0x456E => "STOP: communication error, and its OB is not loaded or cannot run",
+        0x456F => "STOP: rack failure, and its OB is not loaded or cannot run",
+        0x4570 => "STOP: hardware interrupt, and its OB is not loaded or cannot run",
         0x4571 => "STOP: nesting stack error",
         0x4572 => "STOP: master control relay stack error",
         0x4573 => "STOP: too many nested synchronous errors",
@@ -220,6 +248,11 @@ fn parse_leds(rec_len: usize, recs: &[u8]) -> Result<Vec<Led>> {
     Ok(recs.chunks_exact(rec_len).map(led).collect())
 }
 
+/// The first record, which must have `need` bytes or more.
+fn record<'a>(rec_len: usize, recs: &'a [u8], need: usize, what: &str) -> Result<&'a [u8]> {
+    recs.get(..rec_len).filter(|r| r.len() >= need).ok_or_else(|| io(format!("{what}: record length {rec_len}, {} bytes", recs.len())))
+}
+
 /// Cycle times of OB1 in ms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CycleTime {
@@ -230,8 +263,8 @@ pub struct CycleTime {
 }
 
 /// SZL 0x0222 index 1: the start information of OB1. None: OB1 did not run.
-fn parse_cycle(recs: &[u8]) -> Result<Option<CycleTime>> {
-    let r = recs.get(..20).ok_or_else(|| io("cycle time: short record"))?;
+fn parse_cycle(rec_len: usize, recs: &[u8]) -> Result<Option<CycleTime>> {
+    let r = record(rec_len, recs, 20, "cycle time")?;
     let be = |i: usize| u16::from_be_bytes([r[i], r[i + 1]]);
     Ok((r[0] == 0x11 && r[3] == 1).then(|| CycleTime { last: be(6), min: be(8), max: be(10) }))
 }
@@ -256,8 +289,8 @@ impl Protection {
 
 /// SZL 0x0232 index 4: <index> <level of the selector> <configured level>
 /// <valid level> <selector>…
-fn parse_protection(recs: &[u8]) -> Result<Protection> {
-    let r = recs.get(..10).ok_or_else(|| io("protection level: short record"))?;
+fn parse_protection(rec_len: usize, recs: &[u8]) -> Result<Protection> {
+    let r = record(rec_len, recs, 10, "protection level")?;
     let be = |i: usize| u16::from_be_bytes([r[i], r[i + 1]]);
     Ok(Protection { configured: be(4), level: be(6), selector: be(8) })
 }
@@ -299,8 +332,8 @@ pub(crate) fn fuzz(b: &[u8]) {
     let n = n as usize;
     let _ = parse_buffer(n, recs).map(|l| l.iter().map(|e| (e.class(), e.text())).count());
     let _ = parse_leds(n, recs);
-    let _ = parse_cycle(recs);
-    let _ = parse_protection(recs).map(|p| p.selector_name());
+    let _ = parse_cycle(n, recs);
+    let _ = parse_protection(n, recs).map(|p| p.selector_name());
     let _ = parse_memory(n, recs);
 }
 
@@ -337,14 +370,14 @@ impl Conn {
     /// did not run.
     pub fn cycle_time(&mut self) -> Result<Option<CycleTime>> {
         match optional(self.read_szl(0x0222, 1))? {
-            Some((_, recs)) => parse_cycle(&recs),
+            Some((n, recs)) => parse_cycle(n, &recs),
             None => Ok(None),
         }
     }
 
     /// The protection level; None: the CPU does not have the list.
     pub fn protection(&mut self) -> Result<Option<Protection>> {
-        optional(self.read_szl(0x0232, 4))?.map(|(_, recs)| parse_protection(&recs)).transpose()
+        optional(self.read_szl(0x0232, 4))?.map(|(n, recs)| parse_protection(n, &recs)).transpose()
     }
 
     /// The memories; None: the CPU does not have the list.
@@ -424,12 +457,56 @@ mod tests {
         // an H system: rack 1 is the master
         assert_eq!(parse_leds(4, &unhex("f9040100")).unwrap()[0].name, "RUN rack 1");
         assert_eq!(parse_leds(4, &unhex("00630000")).unwrap()[0].name, "LED 99");
-        assert_eq!(parse_cycle(&[0; 28]).unwrap(), None);
+        assert_eq!(parse_cycle(28, &[0; 28]).unwrap(), None);
         assert_eq!(parse_buffer(0, &[]).unwrap(), []);
         for (r, recs) in [(0, vec![0; 40]), (19, vec![0; 40])] {
             assert!(parse_buffer(r, &recs).is_err());
         }
         assert!(parse_leds(0, &[]).is_err() && parse_memory(35, &[0; 35]).is_err());
-        assert!(parse_cycle(&[0x11; 19]).is_err() && parse_protection(&[0; 9]).is_err());
+        assert!(parse_cycle(20, &[0x11; 19]).is_err() && parse_protection(10, &[0; 9]).is_err());
+    }
+
+    // review of #60
+    #[test]
+    fn return_with_a_problem() {
+        let text = |id: u16| DiagEvent { id, priority: 1, ob: 1, data: [0; 8], time: None }.text().unwrap_or_default();
+        for id in [0x38C2, 0x38C5, 0x38C6, 0x38C7, 0x38C8, 0x38CC, 0x39CD, 0x39CE] {
+            assert!(text(id).contains("is back, but") && !text(id).contains("gone"), "{id:04x}: {}", text(id));
+        }
+        for id in GONE {
+            assert!(text(id).ends_with(" (gone)"), "{id:04x}: {}", text(id));
+        }
+        assert_eq!(text(0x38CA), ""); // not an event of the manual
+    }
+
+    #[test]
+    fn short_records() {
+        let (f, addr) = start_fake(240);
+        f.set_szl(0x0222, 10, &unhex("11030101c858000a000900112612271029487151"));
+        f.set_szl(0x0232, 6, &unhex("000400020003000100010000"));
+        let mut c = Conn::dial(&opts(&addr)).unwrap();
+        assert!(c.cycle_time().unwrap_err().to_string().contains("record length 10"));
+        assert!(c.protection().unwrap_err().to_string().contains("record length 6"));
+    }
+
+    #[test]
+    fn wrong_times() {
+        let time = |t: &str| parse_buffer(20, &unhex(&format!("4302ff68c700000000237723{t}"))).unwrap()[0].time;
+        // month 13, 30 February, 29 February 2027, 24 h, 60 min, 60 s, not BCD, zero
+        for t in [
+            "2613271027427281",
+            "2602301027427281",
+            "2702291027427281",
+            "2612272427427281",
+            "2612271060427281",
+            "2612271027607281",
+            "261a271027427281",
+            "2612271027427fa1",
+            "26122710274272a1",
+            "0000000000000000",
+        ] {
+            assert_eq!(time(t), None, "{t}");
+        }
+        assert!(time("2802291027427281").is_some() && time("9912312359599997").is_some());
     }
 }

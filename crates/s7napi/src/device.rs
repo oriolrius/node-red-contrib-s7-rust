@@ -625,10 +625,10 @@ impl Device for S7Dev {
                 })
             }
             "diagBuffer" => {
-                let n = arg_u64(a, "count").unwrap_or(10);
-                if !(1..=500).contains(&n) {
-                    return Err("diagBuffer: count must be 1 to 500".into());
-                }
+                let n = match a.get("count") {
+                    None | Some(J::Null) => 10,
+                    Some(_) => arg_u64(a, "count").filter(|n| (1..=500).contains(n)).ok_or("diagBuffer: count must be 1 to 500")?,
+                };
                 let l = self.run(|cn| cn.diag_buffer(n as u16))?;
                 J::Array(l.iter().map(diag_json).collect())
             }

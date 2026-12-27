@@ -524,13 +524,14 @@ test('S7comm: diagnostics and diagnostic buffer (S7-300/400)', async () => {
   });
   const buf = (await ask('i', { action: 'diagBuffer', payload: { count: 2 } })).payload;
   assert.deepEqual(buf.map((e) => [e.id, e.text, e.ob, e.priority]), [
-    ['0x4562', 'STOP: programming error and its OB is not loaded', null, null],
+    ['0x4562', 'STOP: programming error, and its OB is not loaded or cannot run', null, null],
     ['0x253A', 'DB not loaded', 1, 1],
   ]);
   assert.match(buf[0].time, /^2026-12-27T10:27:42\.728/);
-  for (const count of [0, 501]) await assert.rejects(ask('i', { action: 'diagBuffer', payload: { count } }), /count must be 1 to 500/);
+  for (const count of [0, 501, -1, 1.5, 'oops', '', true]) await assert.rejects(ask('i', { action: 'diagBuffer', payload: { count } }), /count must be 1 to 500/);
   const http = helper.request();
   assert.equal((await http.get('/s7rs/call/ep/diagBuffer').expect(200)).body.length, 3);
+  assert.equal((await http.get('/s7rs/call/ep/diagBuffer?count=2').expect(200)).body.length, 2);
 });
 
 test('S7CommPlus: check of the PLC certificate (TLS)', async () => {
