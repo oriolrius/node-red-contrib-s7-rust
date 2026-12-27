@@ -220,7 +220,7 @@ fn ms_to_s5time(ns: i64) -> Result<u16> {
     let ms = ns / textfmt::MILLISECOND;
     let base = [(0, 10), (1, 100), (2, 1000), (3, 10_000)].into_iter().find(|(_, unit)| ms / unit <= 999);
     match base {
-        Some((tb, unit)) if ns >= 0 => {
+        Some((tb, unit)) if (0..=9990 * textfmt::SECOND).contains(&ns) => {
             let n = (ms / unit) as u16;
             Ok(tb << 12 | (n / 100) << 8 | (n / 10 % 10) << 4 | (n % 10))
         }
@@ -315,10 +315,11 @@ pub fn encode(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
         Type::SInt => b[0] = textfmt::parse_int(s, 8)? as i8 as u8,
         Type::Char => {
             // one character, or its code ("65")
+            let s = if s.chars().count() > 1 { s.trim() } else { s };
             let mut c = s.chars();
             b[0] = match (c.next(), c.next()) {
                 (Some(c), None) => to_latin1(c)?,
-                _ => textfmt::parse_uint(s.trim(), 8)? as u8,
+                _ => textfmt::parse_uint(s, 8)? as u8,
             };
         }
         Type::Word => b.copy_from_slice(&(textfmt::parse_uint(s, 16)? as u16).to_be_bytes()),

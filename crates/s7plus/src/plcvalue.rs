@@ -459,10 +459,47 @@ fn parse_dur(s: &str) -> Result<i64> {
     let up = up.strip_prefix("T#").unwrap_or(&up);
     let up = up.strip_prefix("LT#").unwrap_or(up);
     if let Ok(n) = up.parse::<i64>() {
-        return Ok(n.saturating_mul(MILLISECOND));
+        return n.checked_mul(MILLISECOND).ok_or_else(|| Error::proto(format!("duration out of range: {s:?}")));
+    }
+    // milliseconds with a fraction: the form of a read LTIME or LTOD
+    if let Some(ns) = decimal_ms(up) {
+        return i64::try_from(ns).map_err(|_| Error::proto(format!("duration out of range: {s:?}")));
+    }
+    if let Ok(ms) = up.parse::<f64>() {
+        let ns = (ms * MILLISECOND as f64).round();
+        // 2^63 is the first value that is too large
+        if ns.is_nan() || ns.abs() >= i64::MAX as f64 {
+            return Err(Error::proto(format!("duration out of range: {s:?}")));
+        }
+        return Ok(ns as i64);
     }
     let low = up.replace('_', "").to_lowercase();
     textfmt::parse_duration(&low).ok_or_else(|| Error::proto(format!("invalid duration {s:?}")))
+}
+
+/// "inf", "-infinity"…: not a number that is too large.
+fn is_inf_text(s: &str) -> bool {
+    let s = s.strip_prefix(['+', '-']).unwrap_or(s);
+    s.eq_ignore_ascii_case("inf") || s.eq_ignore_ascii_case("infinity")
+}
+
+/// Milliseconds with a decimal fraction ("40000000000.5") as nanoseconds,
+/// without the rounding of a f64. None: another form.
+fn decimal_ms(s: &str) -> Option<i128> {
+    let (neg, d) = match s.strip_prefix(['+', '-']) {
+        Some(d) => (s.starts_with('-'), d),
+        None => (false, s),
+    };
+    let (int, frac) = d.split_once('.')?;
+    let digits = |x: &str| x.bytes().all(|c| c.is_ascii_digit());
+    if int.is_empty() || int.len() > 20 || !digits(int) || !digits(frac) {
+        return None;
+    }
+    let f = &frac[..frac.len().min(6)];
+    let ns: i128 = if f.is_empty() { 0 } else { f.parse::<i128>().ok()? * 10i128.pow(6 - f.len() as u32) };
+    let up = frac.as_bytes().get(6).is_some_and(|&c| c >= b'5') as i128;
+    let v = int.parse::<i128>().ok()? * MILLISECOND as i128 + ns + up;
+    Some(if neg { -v } else { v })
 }
 
 fn parse_tod(s: &str) -> Result<i64> {
@@ -473,6 +510,27 @@ fn parse_tod(s: &str) -> Result<i64> {
     Ok(h * textfmt::HOUR + m * textfmt::MINUTE + sec * SECOND + ns)
 }
 
+/// Encodes the elements of a whole array, one text for each element (an
+/// element can have a comma).
+pub fn encode_plc_items(t: &Tag, parts: &[&str]) -> Result<Value> {
+    if t.count > 0 && parts.len() as u32 != t.count {
+        return Err(Error::proto(format!("{} needs {} elements, got {}", t.name, t.count, parts.len())));
+    }
+    let mut et = t.clone();
+    et.array = false;
+    let mut wt = 0u8;
+    let mut a = Vec::with_capacity(parts.len());
+    for p in parts {
+        let v = encode_plc(&et, p)?;
+        if v.flags != 0 {
+            return Err(Error::proto(format!("arrays of {} are not supported", softdatatype_name(t.softdatatype))));
+        }
+        wt = v.typ;
+        a.push(v.v);
+    }
+    Ok(Value { flags: FLAG_ARRAY, typ: wt, v: V::Array(a) })
+}
+
 /// Parses a text value into the wire value for the tag. Arrays take
 /// comma-separated elements ("1,2,3" or "[1,2,3]"); strings are verbatim.
 pub fn encode_plc(t: &Tag, s: &str) -> Result<Value> {
@@ -480,22 +538,7 @@ pub fn encode_plc(t: &Tag, s: &str) -> Result<Value> {
         let inner = s.strip_prefix('[').unwrap_or(s);
         let inner = inner.strip_suffix(']').unwrap_or(inner);
         let parts: Vec<&str> = inner.split(',').collect();
-        if t.count > 0 && parts.len() as u32 != t.count {
-            return Err(Error::proto(format!("{} needs {} elements, got {}", t.name, t.count, parts.len())));
-        }
-        let mut et = t.clone();
-        et.array = false;
-        let mut wt = 0u8;
-        let mut a = Vec::with_capacity(parts.len());
-        for p in parts {
-            let v = encode_plc(&et, p.trim())?;
-            if v.flags != 0 {
-                return Err(Error::proto(format!("arrays of {} are not supported", softdatatype_name(t.softdatatype))));
-            }
-            wt = v.typ;
-            a.push(v.v);
-        }
-        return Ok(Value { flags: FLAG_ARRAY, typ: wt, v: V::Array(a) });
+        return encode_plc_items(t, &parts.iter().map(|p| p.trim()).collect::<Vec<_>>());
     }
     let syn = |what: &str| Error::proto(format!("parsing {s:?}: invalid {what} for {}", softdatatype_name(t.softdatatype)));
     let pi = |bits| textfmt::parse_int(s, bits).ok_or_else(|| syn("integer"));
@@ -515,8 +558,20 @@ pub fn encode_plc(t: &Tag, s: &str) -> Result<Value> {
         SDT_LWORD => Value::new(T_LWORD, V::U64(pu(64)?)),
         SDT_ULINT => Value::ulint(pu(64)?),
         SDT_LINT => Value::lint(pi(64)?),
-        SDT_REAL => Value::real(s.parse::<f32>().map_err(|_| syn("float"))?),
-        SDT_LREAL => Value::lreal(s.parse::<f64>().map_err(|_| syn("float"))?),
+        SDT_REAL => {
+            let f = s.parse::<f32>().map_err(|_| syn("float"))?;
+            if f.is_infinite() && !is_inf_text(s) {
+                return Err(syn("float (out of range)"));
+            }
+            Value::real(f)
+        }
+        SDT_LREAL => {
+            let f = s.parse::<f64>().map_err(|_| syn("float"))?;
+            if f.is_infinite() && !is_inf_text(s) {
+                return Err(syn("float (out of range)"));
+            }
+            Value::lreal(f)
+        }
         SDT_CHAR => {
             let r: Vec<char> = s.chars().collect();
             if r.len() != 1 || r[0] as u32 > 255 {

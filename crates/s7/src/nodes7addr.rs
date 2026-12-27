@@ -195,7 +195,7 @@ pub fn parse_node_s7(s: &str) -> Result<Tag> {
     if tag.elems < 1 {
         return Err(local(format!("{s}: invalid array length")));
     }
-    let total = tag.typ.size(tag.str_len).saturating_mul(tag.elems);
+    let total = tag.byte_len();
     if total > 0xffff {
         return Err(local(format!("{s}: too large")));
     }

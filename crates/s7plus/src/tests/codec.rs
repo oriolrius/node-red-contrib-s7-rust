@@ -42,7 +42,9 @@ fn vlq_round_trip() {
         let mut r = Reader::new(&w.b);
         assert!(r.svlq32() == v && r.left() == 0, "SVLQ32 {v} -> {}", hex(&w.b));
     }
-    for v in [0i64, -1, 1 << 40, -(1 << 40), i64::MAX >> 8, i64::MIN >> 8] {
+    let b55 = 1i64 << 55; // from here on the 9th octet has 8 bits
+    let limits = [b55 - 1, b55, b55 + 1, 1 - b55, -b55, -b55 - 1, 40_000_000_000_500_000, i64::MAX, i64::MIN, i64::MIN + 1];
+    for v in [0i64, -1, 1 << 40, -(1 << 40), i64::MAX >> 8, i64::MIN >> 8].into_iter().chain(limits) {
         let mut w = Writer::new();
         w.svlq64(v);
         let mut r = Reader::new(&w.b);

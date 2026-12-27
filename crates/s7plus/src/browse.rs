@@ -11,6 +11,7 @@ use crate::msg::{sub_area_for, ItemAddress};
 use crate::object::Object;
 use crate::plcvalue::Tag;
 use crate::softdt::*;
+use crate::tree::{array_is_group, leaf_tag, Symbol};
 use crate::typeinfo::{OffsetInfo, Vartype};
 
 /// Cached type-info objects and DB list of a client.
@@ -208,13 +209,14 @@ impl Client {
     fn array(&self, e: &Vartype, name: &str, addr: &ItemAddress, opt: u32, non: u32, depth: usize, out: &mut Vec<VarInfo>) {
         let o = &e.offset;
         let (names, ids) = array_indexes(o, e.softdatatype);
-        if o.has_relation() {
+        // a DTL is one item, also in an array
+        if o.has_relation() && e.softdatatype != SDT_DTL {
             let Ok(sub) = self.type_info(o.relation_id) else { return };
             let size = sub.attr(ATTR_TI_TCOM_SIZE).and_then(|v| v.v.as_u32()).unwrap_or(0);
             for (k, n) in names.iter().enumerate() {
+                let off = (k as u32).wrapping_mul(size);
                 // arrays of structs have an extra 1 between the index and the member LID
                 let a = addr.child(ids[k]).child(1);
-                let off = (k as u32).wrapping_mul(size);
                 self.walk(&sub, &format!("{name}{n}"), &a, opt.wrapping_add(off), non.wrapping_add(off), depth + 1, out);
             }
             return;
@@ -236,6 +238,16 @@ impl Client {
     /// Resolves a symbol: "Data_block_1".Tag, "DB".arr[3], "DB".s.x,
     /// "DB".m[1,2], or a tag of the I/Q/M tag tables ("Motor_On").
     pub fn resolve_tag(&self, sym: &str) -> Result<Tag> {
+        match self.resolve_symbol(sym)? {
+            Symbol::Tag(t) => Ok(t),
+            Symbol::Group(_) => Err(Error::proto(format!("{sym} has members, give one of them"))),
+        }
+    }
+
+    /// Like `resolve_tag`, and also a whole DB ("DB"), a structure ("DB".s,
+    /// "DB".arr[1]), and an array of structures or with more dimensions
+    /// ("DB".arr): a [`Group`] with every variable in it.
+    pub fn resolve_symbol(&self, sym: &str) -> Result<Symbol> {
         let (first, rest) = split_symbol(sym)?;
         let cached = lock(&self.types).dbs.clone();
         let dbs = match cached {
@@ -248,10 +260,10 @@ impl Client {
         };
         for d in &dbs {
             if d.name == first {
-                if rest.is_empty() {
-                    return Err(Error::proto(format!("{sym:?} is a DB, give a member")));
-                }
                 let base = ItemAddress { area: d.rid, sub_area: ATTR_DB_VALUE_ACTUAL, ..Default::default() };
+                if rest.is_empty() {
+                    return self.group_struct(d.type_info_rid, sym, &base).map(Symbol::Group);
+                }
                 return self.resolve_in(d.type_info_rid, &rest, sym, base, 0);
             }
         }
@@ -266,7 +278,7 @@ impl Client {
         Err(Error::NotFound(sym.to_string()))
     }
 
-    fn resolve_in(&self, tirid: u32, sym: &str, full: &str, addr: ItemAddress, depth: usize) -> Result<Tag> {
+    fn resolve_in(&self, tirid: u32, sym: &str, full: &str, addr: ItemAddress, depth: usize) -> Result<Symbol> {
         if depth > MAX_BROWSE_DEPTH {
             return Err(Error::proto("symbol too deep"));
         }
@@ -281,16 +293,19 @@ impl Client {
         let mut addr = addr.child(e.lid);
         let mut whole = false;
         if o.is_1dim() || o.is_mdim() {
-            if rest.is_empty() || !rest.starts_with('[') {
-                if o.is_mdim() || o.has_relation() || !rest.is_empty() {
+            if !rest.starts_with('[') {
+                if !rest.is_empty() {
                     return Err(Error::proto(format!("{full} needs an index")));
+                }
+                if array_is_group(&e) {
+                    return self.group_array(&e, full, &addr).map(Symbol::Group);
                 }
                 whole = true;
             } else {
                 let (ix, r2) = split_symbol(&rest)?;
                 let id = array_access_id(o, e.softdatatype, &ix).map_err(|m| Error::proto(format!("{full}: {m}")))?;
                 addr = addr.child(id);
-                if o.has_relation() {
+                if o.has_relation() && e.softdatatype != SDT_DTL {
                     addr = addr.child(1);
                 }
                 rest = r2;
@@ -298,21 +313,14 @@ impl Client {
         }
         if o.has_relation() && e.softdatatype != SDT_DTL {
             if rest.is_empty() {
-                return Err(Error::proto(format!("{full} is a struct, give a member")));
+                return self.group_struct(o.relation_id, full, &addr).map(Symbol::Group);
             }
             return self.resolve_in(o.relation_id, &rest, full, addr, depth + 1);
         }
         if !rest.is_empty() {
             return Err(Error::NotFound(format!("{full} (no member {rest:?})")));
         }
-        let mut t = Tag { name: full.to_string(), addr, softdatatype: e.softdatatype, array: whole, ..Default::default() };
-        if whole {
-            t.count = o.count;
-        }
-        if e.softdatatype == SDT_STRING || e.softdatatype == SDT_WSTRING {
-            t.max_len = o.info1;
-        }
-        Ok(t)
+        Ok(Symbol::Tag(leaf_tag(&e, full, addr, whole)))
     }
 }
 
@@ -324,7 +332,7 @@ fn leaf(e: &Vartype, name: String, addr: ItemAddress, opt: u32, non: u32, bits: 
         v.non_opt_bit = n;
     }
     if e.softdatatype == SDT_STRING || e.softdatatype == SDT_WSTRING {
-        v.max_len = e.offset.info1;
+        v.max_len = e.offset.string_max();
     }
     out.push(v);
 }
