@@ -161,6 +161,21 @@ test('names: two definitions disable the name', () => {
     const t = new TagNames(text);
     assert.deepEqual([t.errors, addr(t, 'M.a'), addr(t, '"DB1".a')], [[], ['DB1.DBW0:int'], ['DB1.DBW0:int']], text);
   }
+  for (const [text, tag, address] of [
+    [`M = DB1\n${one}\n"M","DB 1","DB 1",""`, 'M.a', 'DB1.DBW0:int'],
+    [`M = DB1\n"M","DB1","UDT1",""\n${udt('UDT 1', 'a : INT;')}`, 'M.a', 'DB1.DBW0:int'],
+    ['Speed = MD4:real\n"Speed","MD 4","REAL",""', 'Speed', 'MD4:real'],
+    ['Run = M1.0\n"Run","M 1.0","BOOL",""', 'Run', 'M1.0'],
+    ['In = EW4\n"In","IW 4","WORD",""', 'In', 'EW4'],
+  ]) {
+    const t = new TagNames(text);
+    assert.deepEqual([t.errors, addr(t, tag)], [[], [address]], text);
+  }
+  for (const text of ['Speed = MD4\n"Speed","MD 4","REAL",""', 'Run = M1.0\n"Run","M 1.1","BOOL",""']) {
+    const t = new TagNames(text);
+    assert.equal(t.errors.length, 1, text);
+    assert.throws(() => t.plan(/^\w+/.exec(text)[0]), /two times/);
+  }
   const t = new TagNames(`M = DB1\nN = DB1\n${one}`); // two names of one DB
   assert.deepEqual([t.errors, addr(t, 'M.a'), addr(t, 'N.a')], [[], ['DB1.DBW0:int'], ['DB1.DBW0:int']]);
 });
@@ -199,6 +214,24 @@ test('names: the address of a table row comes from its column', () => {
   assert.equal(plan('"Name","Path","Data Type","Logical Address","Comment"\n"Run","MW2","Bool","%M20.0","M1.0"', 'Run'), 'M20.0');
   assert.match(plan('"Run","text","BOOL","M10.0"', 'Run'), /not an address/);
   assert.match(plan('Run\t"Motor"\t%M20.0', 'Run'), /not supported/);
+  // rows of STEP 7 after a table of TIA Portal
+  const tia = '"Name","Path","Data Type","Logical Address","Comment"\n"Flow","Table","Bool","%M8.0",""\n';
+  assert.equal(plan(`${tia}"Run","M 10.0","BOOL","M20.0"`, 'Run'), 'M10.0');
+  assert.equal(plan(`${tia}"Run","M 10.0","BOOL",""`, 'Run'), 'M10.0');
+  assert.equal(plan(`${tia}"Run","M 10.0","BOOL","M20.0"`, 'Flow'), 'M8.0');
+  assert.match(plan(`${tia}"Run","MW2","Bool","","M1.0"`, 'Run'), /does not agree/);
+  assert.match(plan('"Name","Path","Data Type","Logical Address"\n"Run","M 10.0","BOOL","M20.0"', 'Run'), /does not agree/);
+  assert.equal(plan(`${head}\tM 10.0\tRun\tM20.0`, 'Run'), 'M10.0');
+  // the first word of a source as a name
+  const rows = 'Type\tInt\t%MW2\nRun\tBool\t%M10.0';
+  for (const text of [rows, `Name\tData type\tLogical address\n${rows}`, 'Type = MW2:int\nType of motor = MW4\nRun = M10.0']) {
+    assert.deepEqual(new TagNames(text).errors, [], text);
+    assert.equal(plan(text, 'Type'), 'MW2:int');
+    assert.equal(plan(text, 'Run'), 'M10.0');
+  }
+  assert.equal(plan('Type of motor = MW4 // M1.0', 'Type of motor'), 'MW4');
+  assert.match(plan(`Type = MW0\n${rows}`, 'Type'), /two times/);
+  assert.equal(plan(`${head}DATA_BLOCK\tDB 1\nSTRUCT\na : INT;\nEND_STRUCT;\nBEGIN\nEND_DATA_BLOCK`, 'DB1.a'), 'DB1.DBW0:int');
 });
 
 test('names: values of structures', () => {
