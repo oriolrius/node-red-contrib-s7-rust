@@ -16,9 +16,13 @@ All notable changes to this project are documented here. The format follows
 - S7comm: the CPU family S7-1200 accepts `LINT`, `LWORD`, `LTIME`, `LTOD` and `LDT`. The S7-1200 G2 has
   these types. Before, these tags gave "s7-1200 does not support". A first generation S7-1200 has no
   variables of these types: a tag with such a type reads the 8 bytes at the address.
+- S7comm tag names: sources of TIA Portal for an S7-300/400 with `TON`, `TP`, `TOF`, `CTU`, `CTD` or `CTUD` in
+  an FB. Before, the instance DB gave "type TON is not supported".
 
 ### Tested
 
+- An S7-300 (CPU 315-2 PN/DP) with a program of TIA Portal V21, in S7-PLCSIM V5.4: tag names of a DB and of
+  an instance DB, read only.
 - A simulated S7-1200 G2 (CPU 1214C, FW V4.1, PLCSIM Advanced V8): S7CommPlus read, write, watch,
   structures, alarms and certificate checks; S7comm tag names (264 variables of a standard DB and an
   instance DB, read and written in both directions). No test with a real S7-1200 G2.

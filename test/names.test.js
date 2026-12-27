@@ -111,6 +111,22 @@ test('names: layout of an instance DB of STEP 7 (S7-300)', () => {
   assert.deepEqual(addr(new TagNames('"T","DB 7","SFB 4",""'), 'T.ET'), ['DB7.DBD8:time']);
 });
 
+test('names: sources of TIA Portal for an S7-300: TON, CTU… are SFB 0 to 5', () => {
+  const src = `"TiaLayout" = DB1\n"TiaInst" = DB2\n${fixture('tia300.scl')}`;
+  const t = new TagNames(src, '300');
+  assert.deepEqual(t.errors, []);
+  const want = {
+    iB: 'B1:byte', iStr: 'B2:string[5]', q2: 'X10.0', ioI: 'W12:int', ioB: 'B26:byte', x1: 'X28.0', 'u.u3': 'X36.0', 'sub.s2': 'D44:dint', x2: 'X50.0',
+    'ton1.ET': 'D60:time', m1: 'B74:byte', 'tp1.Q': 'X82.0', m2: 'B98:byte', 'tof1.PT': 'D102:time', m3: 'B122:byte', 'ctu1.CV': 'W130:int', m4: 'B134:byte',
+    'ctd1.LOAD': 'X136.1', m5: 'B146:byte', 'ctud1.QD': 'X152.1', m6: 'B158:byte', last: 'W160:int', // the DB has 162 bytes in the PLC
+  };
+  for (const [name, a] of Object.entries(want)) assert.deepEqual(addr(t, `"TiaInst".${name}`), [`DB2.DB${a}`], name);
+  // the names mean nothing for an S7-1500, and another block with the name makes them unclear
+  assert.match(JSON.stringify(new TagNames(src, '1500').errors), /TON is a block of an S7-300\/400 only/i);
+  assert.match(JSON.stringify(new TagNames(`${src}\n"TON" = DB7`, '300').errors), /ton is a type of the system and also a name/);
+  assert.deepEqual(new TagNames(`"TON","SFB 4","SFB 4",""\n${src}`, '300').errors, []);
+});
+
 test('names: errors of instance DBs', () => {
   const fb = (body, head = '', name = 'FB 1') => `FUNCTION_BLOCK ${name}\n${head}\n${body}\nBEGIN\n x := 1 ? 2; // code\nEND_FUNCTION_BLOCK\n`;
   const db = 'DATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK';

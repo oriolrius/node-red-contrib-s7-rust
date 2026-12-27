@@ -5,6 +5,8 @@
 //   start values) of an S7-300, read only
 // node test/plcsim/live_names.js 1200    the same DBs (DB2, DB3) in an S7-1200 G2 (PLCSIM Advanced), without the S5TIME and
 //   DATE_AND_TIME variables: that CPU does not have these types
+// node test/plcsim/live_names.js 300tia  DB1 "TiaLayout" and the instance DB2 "TiaInst" (fixtures/tia300.scl, start values) of
+//   an S7-300 with a program of TIA Portal, read only
 // PLC_HOST: default 192.168.0.1 (S7-1500), 192.168.0.2 (S7-1200) or 192.168.0.10 (S7-300, NetToPLCsim)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,7 +15,8 @@ process.env.S7RS_NAPI ??= path.join(__dirname, '..', '.bin', 's7napi-test.node')
 const { NapiBridge } = require('../../lib/napi-bridge');
 const { TagNames } = require('../../lib/names');
 const fixture = (f) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', f), 'utf8');
-const old = process.argv[2] === '300';
+const tia = process.argv[2] === '300tia';
+const old = tia || process.argv[2] === '300';
 const g2 = process.argv[2] === '1200';
 const cpu = g2 ? '1200' : '1500';
 const source = (f) => (g2 ? fixture(f).split('\n').filter((l) => !/: *(S5Time|Date_And_Time)/i.test(l)).join('\n') : fixture(f));
@@ -50,6 +53,22 @@ async function s7300() {
     m1: 0x11, m2: 0x12, m3: 0x13, m4: 0x14, m5: 0x15, m6: 0x16, last: 4321,
   };
   for (const [k, x] of Object.entries(want)) assert.deepEqual(await read('c', `Inst.${k}`), x, k);
+}
+
+async function s7300tia() {
+  const t = new TagNames(`"TiaLayout" = DB1\n"TiaInst" = DB2\n${fixture('tia300.scl')}`, '300');
+  assert.deepEqual(t.errors, []);
+  await b.open({ conn: 'c', host, port: 102, protocol: 's7', cpu: '300', names: t });
+  const v = await read('c', '"TiaLayout"');
+  assert.deepEqual([v.m1, v.m2, v.m3, v.m4, v.m5, v.m6, v.m7], [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual([v.flags2, v.flags3[1][9]], [[[false, false, false], [true, false, true]], true]);
+  assert.deepEqual([v.by3[0][0], v.by3[1][2], v.ch[2], v.strs, v.ud[1].u3], [0x11, 0x23, ';', ['one', 'two'], true]);
+  assert.deepEqual([v.st, v.s5, v.tod1, v.last], [{ a: 10, r: 1.5 }, 120000, 3600000, true]);
+  const want = {
+    i1: true, iB: 1, iStr: 'inst', q2: true, x1: true, 'u.u3': true, 'sub.out1': 0x51, 'sub.s2': -7, 'sub.s3': true, x2: true,
+    m1: 0x11, m2: 0x12, m3: 0x13, m4: 0x14, m5: 0x15, m6: 0x16, last: 4321,
+  };
+  for (const [k, x] of Object.entries(want)) assert.deepEqual(await read('c', `"TiaInst".${k}`), x, k);
 }
 
 async function s71500() {
@@ -101,7 +120,7 @@ async function bothWays(db) {
   console.log(db, 'variables', n);
 }
 
-(old ? s7300() : s71500())
+(tia ? s7300tia() : old ? s7300() : s71500())
   .then(() => {
     console.log('RESULT ok');
     process.exit(0);
