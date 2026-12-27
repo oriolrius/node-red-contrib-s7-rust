@@ -16,7 +16,7 @@ use crate::textfmt::{duration_string, DateTime};
 use crate::tls::{CertVerify, NssKeyLog, SharedBuf, TlsOptions};
 use crate::value::Value;
 use crate::wire::{Reader, Writer};
-use crate::{decode_alarm, AlarmSubOptions, Client, Error, Options, OP_STATE_RUN, OP_STATE_STOP};
+use crate::{decode_alarm, AlarmSubOptions, Client, Error, Group, Options, Shape, Symbol, OP_STATE_RUN, OP_STATE_STOP};
 
 fn dial(f: &FakePlc, mut o: Options) -> Client {
     o.addr = f.addr();
@@ -127,6 +127,7 @@ fn browse_and_symbolic_fake() {
         ("\"Data_block_1\".S.y", "8A0E0001.11.2"),
         ("\"Data_block_1\".SA[1].x", "8A0E0001.12.1.1.1"),
         ("\"Data_block_1\".Stamp", "8A0E0001.13"),
+        ("\"Data_block_1\".Stamps[1]", "8A0E0001.2C.1"), // no extra 1, like PLCSIM FW S4.1
         ("\"Std_DB\".Bit", "8A0E0002.B"),
         ("Motor_On", "52.A"),
         ("Lamp", "51.A"),
@@ -140,7 +141,7 @@ fn browse_and_symbolic_fake() {
     let bit = by_name["\"Std_DB\".Bit"];
     assert!(bit.non_opt_offset == 2 && bit.non_opt_bit == 3, "Std_DB.Bit {bit:?}");
     assert_eq!(by_name["\"Data_block_1\".Str"].max_len, 10);
-    assert_eq!(vars.len(), 5 + 5 + 6 + 2 + 4 + 1 + 22 + 10 + 1 + 2 + 2 + 1, "variables"); // + BFlag
+    assert_eq!(vars.len(), 5 + 5 + 6 + 2 + 4 + 1 + 22 + 10 + 1 + 2 + 2 + 1 + 2, "variables"); // + BFlag + Stamps
 
     // symbolic write + read of every type
     let vals: &[(&str, &str)] = &[
@@ -748,4 +749,74 @@ fn links_and_resolve_fake() {
     assert_eq!(c.resolve_object("ASRoot.PLCProgram.Nope").unwrap(), None);
     assert!(c.resolve_object("").is_err());
     assert_eq!(crate::program_object_path("a.b[1]-c$"), "ASRoot.PLCProgram.a$.b$[1$]$-c$$");
+}
+
+/// Structures, arrays of structures, arrays with more dimensions and whole DBs.
+#[test]
+fn resolve_groups_fake() {
+    let f = FakePlc::start().unwrap();
+    let c = dial(&f, Options::default());
+    let group = |sym: &str| match c.resolve_symbol(sym).unwrap() {
+        Symbol::Group(g) => g,
+        Symbol::Tag(t) => panic!("{sym}: a tag {t:?}"),
+    };
+    let acc = |g: &Group| g.tags.iter().map(|t| t.addr.access_string()).collect::<Vec<_>>();
+    let g = group("\"Data_block_1\".S");
+    assert_eq!(acc(&g), ["8A0E0001.11.1", "8A0E0001.11.2"]);
+    assert_eq!(g.shape, Shape::Struct(vec![("x".into(), Shape::Leaf(0)), ("y".into(), Shape::Leaf(1))]));
+    assert_eq!(acc(&group("\"Data_block_1\".SA[1]")), ["8A0E0001.12.1.1.1", "8A0E0001.12.1.1.2"]);
+    let g = group("\"Data_block_1\".SA");
+    assert_eq!(acc(&g), ["8A0E0001.12.0.1.1", "8A0E0001.12.0.1.2", "8A0E0001.12.1.1.1", "8A0E0001.12.1.1.2"]);
+    // Mat[0..1, 0..2]: the last index is the fastest
+    let g = group("\"Data_block_1\".Mat");
+    let row = |a: usize| Shape::Array((a..a + 3).map(Shape::Leaf).collect());
+    assert_eq!(g.shape, Shape::Array(vec![row(0), row(3)]));
+    assert_eq!(g.tags[5].name, "\"Data_block_1\".Mat[1,2]");
+    for t in &g.tags {
+        assert_eq!(t.addr, c.resolve_tag(&t.name).unwrap().addr, "{}", t.name);
+    }
+    // a whole DB: every name resolves alone to the same tag
+    let g = group("\"Data_block_1\"");
+    assert!(matches!(&g.shape, Shape::Struct(m) if m.len() == crate::fake::db1_var_count()));
+    for t in &g.tags {
+        assert_eq!(*t, c.resolve_tag(&t.name).unwrap());
+    }
+    // an array of simple values stays one item
+    assert!(matches!(c.resolve_symbol("\"Data_block_1\".Arr").unwrap(), Symbol::Tag(t) if t.array));
+    assert!(c.resolve_symbol("\"Data_block_1\".SA.x").is_err());
+    assert!(c.resolve_tag("\"Data_block_1\"").is_err());
+}
+
+/// The two lengths of a String member of a structure come in the other order.
+#[test]
+fn string_max_length() {
+    let oi = |info1, info2| crate::typeinfo::OffsetInfo { info1, info2, ..Default::default() };
+    assert_eq!([oi(16, 18).string_max(), oi(18, 16).string_max(), oi(10, 0).string_max()], [16, 16, 10]);
+}
+
+/// Array elements with a comma, and milliseconds with a fraction (the form of
+/// a read LTIME).
+#[test]
+fn encode_items() {
+    let t = Tag { array: true, count: 2, ..Tag::of_type(SDT_CHAR) };
+    let v = encode_plc_items(&t, &[",", "a"]).unwrap();
+    assert_eq!(decode_plc(&t, &v).unwrap(), PlcValue::Array(vec![PlcValue::String(",".into()), PlcValue::String("a".into())]));
+    assert!(encode_plc_items(&t, &["a"]).is_err());
+    let t = Tag::of_type(SDT_LTIME);
+    let v = encode_plc(&t, "1500.25").unwrap();
+    assert_eq!(decode_plc(&t, &v).unwrap(), PlcValue::Duration(1_500_250_000));
+}
+
+/// The form of a read (RFC 3339) can be written: "Z", offsets, and no panic
+/// with text that is not ASCII.
+#[test]
+fn parse_rfc3339() {
+    let p = |s: &str| DateTime::parse(s).map(|t| t.rfc3339_nano());
+    assert_eq!(p("2026-12-27T10:00:00.25Z"), p("2026-12-27T10:00:00.25"));
+    assert_eq!(p("2026-12-27T10:00:00.25Z").unwrap(), "2026-12-27T10:00:00.25Z");
+    assert_eq!(p("2026-12-27T00:30:00+01:00"), p("2026-12-26T23:30:00Z"));
+    assert_eq!(p("2026-12-27T23:30:00-01:30"), p("2026-12-28T01:00:00Z"));
+    for bad in ["2026-12-2\u{e9}", "2026-12-27T10:00:00+1", "2026-12-27T10:00:00+25:00", "2026-12-27T10:00:00+\u{e9}:00", "2026-12-27Z"] {
+        assert_eq!(p(bad), None, "{bad}");
+    }
 }

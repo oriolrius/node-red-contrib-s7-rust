@@ -20,6 +20,8 @@ pub enum Val {
     Float(f64),
     Str(String),
     List(Vec<Val>),
+    /// The members of a structure or DB, in the order of the PLC (S7CommPlus).
+    Obj(Vec<(String, Val)>),
 }
 
 const SAFE_INT: i64 = 1 << 53;
@@ -86,6 +88,7 @@ impl Val {
             }
             Val::Str(s) => s.clone(),
             Val::List(l) => l.iter().map(|v| v.to_text()).collect::<Result<Vec<_>>>()?.join(","),
+            Val::Obj(_) => return Err(local("objects are not S7 values of this tag")),
         })
     }
 
@@ -113,6 +116,18 @@ impl Val {
                     v.write_json(out);
                 }
                 out.push(']');
+            }
+            Val::Obj(m) => {
+                out.push('{');
+                for (i, (k, v)) in m.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    json_string(k, out);
+                    out.push(':');
+                    v.write_json(out);
+                }
+                out.push('}');
             }
         }
     }

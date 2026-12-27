@@ -210,6 +210,53 @@ test('S7CommPlus: absolute and symbolic tags, info, watch', async () => {
   await until(() => watched.some((m) => m.payload === 8));
 });
 
+test('S7CommPlus: structures, arrays of structures and whole DBs', async () => {
+  const addr = fakes.startFakeS7Plus(false, true);
+  const [host, port] = addr.split(':');
+  await load({ protocol: 's7plus', host, port }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'r', type: 's7rs-read', tags: '' },
+    { id: 'wa1', type: 's7rs-watch', tags: '"Data_block_1".S', interval: 50, onChange: true, output: 'each' },
+    { id: 'wa2', type: 's7rs-watch', tags: '"Data_block_1".S', mode: 'push', interval: 100, output: 'each' },
+  ]);
+  const [poll, push] = [collect('wa1'), collect('wa2')];
+  const read = async (topic) => (await ask('r', { topic })).payload;
+  const write = (topic, payload) => ask('w', { topic, payload: { [topic]: payload } });
+  const [S, SA, MAT, DB] = ['"Data_block_1".S', '"Data_block_1".SA', '"Data_block_1".Mat', '"Data_block_1"'];
+
+  await write(S, { x: 3, y: 1.5 });
+  assert.deepEqual(await read(S), { x: 3, y: 1.5 });
+  await write(S, { x: 4 }); // only some members
+  assert.deepEqual(await read(S), { x: 4, y: 1.5 });
+  await until(() => [poll, push].every((l) => l.some((m) => m.payload && m.payload.x === 4 && m.payload.y === 1.5)));
+
+  await write(SA, [{ x: 1, y: 0.5 }, { x: 2 }]);
+  assert.deepEqual(await read(SA), [{ x: 1, y: 0.5 }, { x: 2, y: 0 }]);
+  await write(MAT, [[1, 2, 3], [4, 5, 6]]);
+  assert.deepEqual(await read(MAT), [[1, 2, 3], [4, 5, 6]]);
+  assert.equal(await read(`${MAT}[1,2]`), 6);
+
+  // a whole DB: what a read gives can be written back
+  await write(DB, { Str: 'a,b', Arr: [1, 2, 3, 4, 5], Stamp: '2026-12-27T10:00:00Z', LT: 1.5 });
+  const db = await read(DB);
+  assert.equal(db.Str, 'a,b');
+  assert.deepEqual(db.SA[0], { x: 1, y: 0.5 });
+  await write(DB, db);
+  assert.deepEqual(await read(DB), db);
+
+  // a wrong member: nothing of the structure is written
+  await assert.rejects(write(S, { x: 9, z: 1 }), /"Data_block_1"\.S\.z: no such member/);
+  await assert.rejects(write(S, { x: 9, y: 'text' }), /S\.y: .*nothing written/);
+  await assert.rejects(write(S, 5), /is a structure/);
+  await assert.rejects(write(SA, [{ x: 1 }]), /needs 2 elements, got 1/);
+  await assert.rejects(write('"Data_block_1".Int1', { a: 1 }), /objects are not S7 values/);
+  await assert.rejects(write('MW10:int', { a: 1 }), /objects are not S7 values/);
+  const loop = {};
+  loop.x = loop;
+  await assert.rejects(write(S, loop), /too many levels/);
+  assert.deepEqual(await read(S), { x: 4, y: 1.5 });
+});
+
 test('S7CommPlus: watch with a PLC subscription (FW V4 fake)', async () => {
   const addr = fakes.startFakeS7Plus(false, true);
   const [host, port] = addr.split(':');

@@ -1289,6 +1289,13 @@ fn db1_vars() -> Vec<Vt> {
         vt("Bools", 0x2A, SDT_BOOL, OffsetInfo { opt_addr: 206, non_opt_addr: 206, count: 10, ..oi(OI_ARRAY_1DIM) }, 0),
         // a Bool of an optimized S7-1500 DB (softdatatype BBool)
         vt("BFlag", 0x2B, SDT_BBOOL, std_oi(208, 0), 0),
+        vt(
+            "Stamps",
+            0x2C,
+            SDT_DTL,
+            OffsetInfo { opt_addr: 210, non_opt_addr: 210, count: 2, relation_id: TI_DTL, ..oi(OI_STRUCT_1DIM) },
+            0,
+        ),
     ]
 }
 
@@ -1512,7 +1519,11 @@ impl FakeModel {
     fn fill(&mut self, base: &ItemAddress, vars: &[Vt]) {
         for v in vars {
             let a = base.child(v.lid);
-            if v.oi.kind == OI_STRUCT_1DIM {
+            if v.oi.kind == OI_STRUCT_1DIM && v.sdt == SDT_DTL {
+                for i in 0..v.oi.count {
+                    self.sym.insert(a.child(i).access_string(), zero_for(v.sdt, 0));
+                }
+            } else if v.oi.kind == OI_STRUCT_1DIM {
                 for i in 0..v.oi.count {
                     self.fill(&a.child(i).child(1), &udt_vars());
                 }

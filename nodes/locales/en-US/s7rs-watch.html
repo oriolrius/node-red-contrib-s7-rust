@@ -18,6 +18,8 @@
   <p>A Rust thread reads the tags and compares the raw PLC bytes. Node-RED gets no message when
     nothing changed. A change of quality (for example, the PLC goes away) is also a change.</p>
   <p>The first cycle sends all tags. Clear "send only values that changed" to send every cycle.</p>
+  <p>S7CommPlus: a structure or a whole DB (<code>"DB_Opt".st</code>, <code>"DB_Opt"</code>) gives an
+    object. The node sends the complete object when one of its members changes.</p>
   <h4>Fast while</h4>
   <p>Conditional rate: while this tag is true (or not zero), the node reads every <code>N</code> ms
     instead of the interval. The node does not send the condition tag, unless it is also in the list.</p>

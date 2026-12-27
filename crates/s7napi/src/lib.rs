@@ -533,7 +533,7 @@ fn err_pair<'e>(env: &'e Env, i: usize, e: &str) -> napi::Result<Array<'e>> {
     Ok(pair)
 }
 
-/// An S7 value as a JS value (lists become arrays).
+/// An S7 value as a JS value (lists become arrays, structures objects).
 struct JsVal<'a>(&'a Val);
 
 impl ToNapiValue for JsVal<'_> {
@@ -546,12 +546,30 @@ impl ToNapiValue for JsVal<'_> {
                 Val::Float(f) => f64::to_napi_value(env, *f),
                 Val::Str(s) => <&str>::to_napi_value(env, s.as_str()),
                 Val::List(l) => Vec::to_napi_value(env, l.iter().map(JsVal).collect::<Vec<_>>()),
+                Val::Obj(m) => {
+                    let mut o = Object::new(&Env::from_raw(env))?;
+                    for (k, v) in m {
+                        o.set(k.as_str(), JsVal(v))?;
+                    }
+                    Ok(o.raw())
+                }
             }
         }
     }
 }
 
+/// The most levels of a JS value to write (also stops a value that contains
+/// itself).
+const MAX_JS_DEPTH: usize = 64;
+
 fn js_to_val(v: &Unknown<'_>) -> Result<Val, String> {
+    js_to_val_at(v, 0)
+}
+
+fn js_to_val_at(v: &Unknown<'_>, depth: usize) -> Result<Val, String> {
+    if depth > MAX_JS_DEPTH {
+        return Err("the value has too many levels".into());
+    }
     let e = |e: napi::Error| e.reason;
     let text = |v: Unknown<'_>| -> Result<String, String> {
         Ok(v.coerce_to_string().map_err(e)?.into_utf8().map_err(e)?.as_str().map_err(e)?.to_owned())
@@ -575,7 +593,7 @@ fn js_to_val(v: &Unknown<'_>) -> Result<Val, String> {
                     o.get_named_property::<Unknown>("length").map_err(e)?.coerce_to_number().map_err(e)?.get_uint32().map_err(e)?;
                 let mut l = Vec::with_capacity(n as usize);
                 for i in 0..n {
-                    l.push(js_to_val(&o.get_element::<Unknown>(i).map_err(e)?)?);
+                    l.push(js_to_val_at(&o.get_element::<Unknown>(i).map_err(e)?, depth + 1)?);
                 }
                 Ok(Val::List(l))
             } else if v.is_date().map_err(e)? {
@@ -583,7 +601,17 @@ fn js_to_val(v: &Unknown<'_>) -> Result<Val, String> {
                 let f: Function<'_, (), Unknown> = o.get_named_property("toISOString").map_err(e)?;
                 Ok(Val::Str(text(f.apply(o, ()).map_err(e)?)?))
             } else {
-                Err("objects are not S7 values".into())
+                // members of a structure; one with undefined is not there (as in JSON)
+                let o: Object<'_> = unsafe { v.cast() }.map_err(e)?;
+                let mut m = Vec::new();
+                for k in Object::keys(&o).map_err(e)? {
+                    let x = o.get_named_property::<Unknown>(&k).map_err(e)?;
+                    if x.get_type().map_err(e)? != ValueType::Undefined {
+                        let x = js_to_val_at(&x, depth + 1).map_err(|m| format!("{k}: {m}"))?;
+                        m.push((k, x));
+                    }
+                }
+                Ok(Val::Obj(m))
             }
         }
         _ => Err("value is missing".into()),

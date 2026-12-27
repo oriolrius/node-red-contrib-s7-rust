@@ -54,7 +54,7 @@ test('S7comm: value conversions, columns and errors', async () => {
     const errIdx = w.errs.map((e) => e[0]);
     // the object and the missing value do not convert: not sent, reported by index
     assert.deepEqual(errIdx.slice(0, 2), [7, 8]);
-    assert.match(w.errs[0][1], /^MW30:int: objects are not S7 values/);
+    assert.match(w.errs[0][1], /^MW30:int: .*objects are not S7 values/);
     assert.match(w.errs[1][1], /^MW32:int: value is missing/);
 
     const r = await native.read(conn, tags.slice(0, 7).concat(['DB2.DBW0']));

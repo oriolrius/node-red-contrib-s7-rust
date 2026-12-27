@@ -461,6 +461,12 @@ fn parse_dur(s: &str) -> Result<i64> {
     if let Ok(n) = up.parse::<i64>() {
         return Ok(n.saturating_mul(MILLISECOND));
     }
+    // milliseconds with a fraction: the form of a read LTIME or LTOD
+    if let Ok(ms) = up.parse::<f64>() {
+        if ms.is_finite() {
+            return Ok((ms * MILLISECOND as f64).round() as i64);
+        }
+    }
     let low = up.replace('_', "").to_lowercase();
     textfmt::parse_duration(&low).ok_or_else(|| Error::proto(format!("invalid duration {s:?}")))
 }
@@ -473,6 +479,27 @@ fn parse_tod(s: &str) -> Result<i64> {
     Ok(h * textfmt::HOUR + m * textfmt::MINUTE + sec * SECOND + ns)
 }
 
+/// Encodes the elements of a whole array, one text for each element (an
+/// element can have a comma).
+pub fn encode_plc_items(t: &Tag, parts: &[&str]) -> Result<Value> {
+    if t.count > 0 && parts.len() as u32 != t.count {
+        return Err(Error::proto(format!("{} needs {} elements, got {}", t.name, t.count, parts.len())));
+    }
+    let mut et = t.clone();
+    et.array = false;
+    let mut wt = 0u8;
+    let mut a = Vec::with_capacity(parts.len());
+    for p in parts {
+        let v = encode_plc(&et, p)?;
+        if v.flags != 0 {
+            return Err(Error::proto(format!("arrays of {} are not supported", softdatatype_name(t.softdatatype))));
+        }
+        wt = v.typ;
+        a.push(v.v);
+    }
+    Ok(Value { flags: FLAG_ARRAY, typ: wt, v: V::Array(a) })
+}
+
 /// Parses a text value into the wire value for the tag. Arrays take
 /// comma-separated elements ("1,2,3" or "[1,2,3]"); strings are verbatim.
 pub fn encode_plc(t: &Tag, s: &str) -> Result<Value> {
@@ -480,22 +507,7 @@ pub fn encode_plc(t: &Tag, s: &str) -> Result<Value> {
         let inner = s.strip_prefix('[').unwrap_or(s);
         let inner = inner.strip_suffix(']').unwrap_or(inner);
         let parts: Vec<&str> = inner.split(',').collect();
-        if t.count > 0 && parts.len() as u32 != t.count {
-            return Err(Error::proto(format!("{} needs {} elements, got {}", t.name, t.count, parts.len())));
-        }
-        let mut et = t.clone();
-        et.array = false;
-        let mut wt = 0u8;
-        let mut a = Vec::with_capacity(parts.len());
-        for p in parts {
-            let v = encode_plc(&et, p.trim())?;
-            if v.flags != 0 {
-                return Err(Error::proto(format!("arrays of {} are not supported", softdatatype_name(t.softdatatype))));
-            }
-            wt = v.typ;
-            a.push(v.v);
-        }
-        return Ok(Value { flags: FLAG_ARRAY, typ: wt, v: V::Array(a) });
+        return encode_plc_items(t, &parts.iter().map(|p| p.trim()).collect::<Vec<_>>());
     }
     let syn = |what: &str| Error::proto(format!("parsing {s:?}: invalid {what} for {}", softdatatype_name(t.softdatatype)));
     let pi = |bits| textfmt::parse_int(s, bits).ok_or_else(|| syn("integer"));

@@ -6,7 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- S7CommPlus: `s7 read`, `s7 watch` and `s7 write` with a structure (`"DB".st`), a whole DB
+  (`"DB"`), an array of structures and an array with more dimensions. The value is an object (or
+  nested arrays). A write can have only some members of a structure. Before, these symbols gave the
+  error "is a struct, give a member", "is a DB, give a member" or "needs an index".
+- Rust crate `s7plus`: `Client::resolve_symbol`, module `tree` (`Symbol`, `Group`, `Shape`) and
+  `encode_plc_items`. Rust crate `s7`: `Val::Obj`.
+
 ### Fixed
+
+- S7CommPlus symbols: a write of a `DTL`, `DATE`, `LDT` or `DATE_AND_TIME` takes a `Date` and an ISO
+  text with `Z` or an offset (`+01:00`), also the text that a read gives. Before, it gave "bad
+  date/time". The time is written as UTC.
+- S7CommPlus symbols: an element of an array of `DTL` (`"DB".stamps[1]`) can be read and written, and
+  `browse` gives its address. Before, the read used a wrong address, failed with "short buffer" and
+  closed the connection.
+- S7CommPlus symbols: a `STRING` or `WSTRING` that is a member of a structure can be written. Before,
+  the maximum length was wrong (two more) and the PLC refused the write.
+- S7CommPlus symbols: a whole array of `STRING`, `WSTRING` or `DTL` can be read and written, a
+  `CHAR` array can have a comma, and an `LTIME` or `LTOD` can have a fraction of a millisecond.
 
 - `s7 alarms` with an S7-400 (S7comm): the messages of `ALARM` (SFB 33) arrive. Before, only the
   alarm list showed them, because this block uses its own message type.

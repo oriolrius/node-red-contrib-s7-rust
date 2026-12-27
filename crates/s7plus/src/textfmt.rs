@@ -445,7 +445,9 @@ impl DateTime {
     }
 
     /// Parses "YYYY-MM-DDThh:mm:ss.fffffffff", "YYYY-MM-DD hh:mm:ss.fff",
-    /// "YYYY-MM-DDThh:mm:ss" or "YYYY-MM-DD".
+    /// "YYYY-MM-DDThh:mm:ss" or "YYYY-MM-DD". A time can end in "Z" or in an
+    /// offset "+hh:mm" (RFC 3339): the result is the UTC time, the same form as
+    /// `rfc3339_nano`.
     pub fn parse(s: &str) -> Option<DateTime> {
         let b = s.as_bytes();
         if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
@@ -460,7 +462,7 @@ impl DateTime {
         };
         let y = num(&s[0..4])?;
         let mo = num(&s[5..7])?;
-        let d = num(&s[8..10])?;
+        let d = num(s.get(8..10)?)?;
         if !(1..=12).contains(&mo) || d < 1 || d > days_in_month(y, mo) {
             return None;
         }
@@ -470,9 +472,25 @@ impl DateTime {
         if b[10] != b'T' && b[10] != b' ' {
             return None;
         }
-        let (h, mi, sec, ns) = parse_clock(&s[11..], false)?;
-        Some(DateTime::from_civil(y, mo, d, h, mi, sec, ns))
+        let (clock, offset) = split_offset(&s[11..])?;
+        let (h, mi, sec, ns) = parse_clock(clock, false)?;
+        Some(DateTime::from_civil(y, mo, d, h, mi, sec, ns).add_nanos(-offset))
     }
+}
+
+/// "hh:mm:ss+02:00" -> ("hh:mm:ss", offset in ns). "Z" and no offset are 0.
+fn split_offset(s: &str) -> Option<(&str, i64)> {
+    if let Some(c) = s.strip_suffix(['Z', 'z']) {
+        return Some((c, 0));
+    }
+    let Some(i) = s.find(['+', '-']) else { return Some((s, 0)) };
+    let (h, m) = s[i + 1..].split_once(':')?;
+    let num = |x: &str, max: i64| {
+        let ok = x.len() == 2 && x.bytes().all(|c| c.is_ascii_digit());
+        x.parse::<i64>().ok().filter(|n| ok && *n <= max)
+    };
+    let ns = num(h, 23)? * HOUR + num(m, 59)? * MINUTE;
+    Some((&s[..i], if s.as_bytes()[i] == b'-' { -ns } else { ns }))
 }
 
 fn days_in_month(y: i64, m: i64) -> i64 {
