@@ -21,6 +21,9 @@ All notable changes to this project are documented here. The format follows
 - S7CommPlus: `s7 info` → `browse` gives the correct `stdOffset` and `stdBit` in an instance DB after an
   FB with optimized access (`R_TRIG`, for example). The variables of such an FB have no `stdOffset`: they
   have no address. Before, all the addresses after it were wrong.
+- S7comm tag names: a source of a DB or a type kept no member with the name `name`, `version`, `author` or
+  `family` when `STRUCT` was in the first line, and the addresses after it were wrong. An attribute
+  without its `}` is now an error. Before, the variables up to the next `}` were not there.
 
 ## [1.6.0] - 2026-12-27
 

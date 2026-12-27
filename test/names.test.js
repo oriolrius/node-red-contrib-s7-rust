@@ -152,6 +152,22 @@ test('names: an instance DB never gets a wrong layout', () => {
   assert.deepEqual(addr(new TagNames(`TestInst = DB10\n${noBegin(src)}`), 'TestInst.x2'), ['DB10.DBX76.0']);
   for (const x of ['VAR_TEMP', 'VAR CONSTANT']) bad(`D = DB1\nFUNCTION_BLOCK FB 1\n${x}\na : INT;\nBEGIN\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK`, /FB1: /, 'D.a');
   bad('D = DB1\nFUNCTION_BLOCK FB 1\nVAR\na : INT;\nEND_VAR\n(* not closed\nVAR_INPUT\nb : INT;\nEND_VAR\nBEGIN\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK', /FB1: /, 'D.a');
+  // the same with comments around the words, or after a section that is not in the DB
+  const at = (x) => src.indexOf('VAR', src.indexOf('out1 : Byte;') + 25) + x;
+  assert.equal(src.slice(at(0), at(3)), 'VAR');
+  bad(`TestInst = DB10\n${noBegin(open.replace(/VAR(\s+s1 : Bool;)/, '(* statics *) VAR$1'))}`, /TestSubFb: /);
+  for (const x of ['VAR_TEMP\n tmp : INT;\n', 'VAR CONSTANT\n k : INT := 5;\n']) {
+    const y = src.slice(0, at(0)) + x + src.slice(at(0));
+    bad(`TestInst = DB10\n${y}`, /TestSubFb: END_VAR is missing before VAR/);
+    assert.deepEqual(addr(new TagNames(`TestInst = DB10\n${y.replace(x, `${x}END_VAR\n`)}`), 'TestInst.x2'), ['DB10.DBX76.0']);
+  }
+  // words of the language in comments and texts say nothing
+  const words = 'FUNCTION_BLOCK FB 1\nTITLE = it\'s a VAR (* "title"\nVERSION : 0.1\n(* VAR\nBEGIN *)\n(* in *) VAR_INPUT // END_VAR BEGIN\nname : STRING[4] := \'BEGIN\';\nversion : INT;\nEND_VAR\n#VAR := 1; (* VAR *) // VAR\nEND_FUNCTION_BLOCK\nDATA_BLOCK DB 1\nFB 1\nBEGIN\nEND_DATA_BLOCK';
+  const w = new TagNames(words);
+  assert.deepEqual([w.errors, addr(w, '"DB1".name'), addr(w, '"DB1".version')], [[], ['DB1.DBB0:string[4]'], ['DB1.DBW6:int']]);
+  assert.deepEqual(addr(new TagNames('DATA_BLOCK DB 1 STRUCT\nname : INT;\na : INT;\nEND_STRUCT;\nBEGIN\nEND_DATA_BLOCK'), '"DB1".a'), ['DB1.DBW2:int']);
+  // a symbol with its own number
+  assert.deepEqual(addr(new TagNames('"D","DB 1","SFB 4",""\n"SFB4","SFB 4","SFB 4",""'), 'D.ET'), ['DB1.DBD8:time']);
   // an FB of the user with the name of a block of the system
   const user = src.replace(/FUNCTION_BLOCK "TestSubFb"[\s\S]*?END_FUNCTION_BLOCK/, '').replaceAll('"TestSubFb"', 'FB 7');
   bad(`TestInst = DB10\n"IEC_TIMER","FB 7","FB 7",""\n${user}`, /type "FB7" is not there/);
@@ -373,4 +389,12 @@ test('names: values of structures', () => {
   assert.deepEqual(pick(plan.tags[1], [1, true, 'q', null], []), { value: { x: true, s: 'q' } });
   assert.match(pick(plan.tags[1], [1, null, null, null], [undefined, 'e1', 'e2']).error, /^DB1\.b\[1\]: e1 \(and 1 more\)$/);
   assert.match(pick(plan.tags[2], [], []).error, /no member "nope"/);
+});
+
+test('names: an attribute that is not closed or not readable is an error, not a wrong address', () => {
+  const src = fixture('TestInst.scl');
+  const errors = (s) => new TagNames(`TestInst = DB10\n${s}`, '1500').errors.map((e) => e.error).join('\n');
+  assert.equal(errors(src), '');
+  assert.match(errors(src.replace("LibVersion := '1.0'} : TON_TIME", "LibVersion := '1.0' : TON_TIME")), /got "\{"/);
+  assert.match(errors(src.replace("S7_Optimized_Access := 'TRUE'", "S7_Optimized_Access = 'TRUE'")), /cannot read the attribute/);
 });
