@@ -211,13 +211,20 @@ test('names: the address of a table row comes from its column', () => {
   assert.equal(plan('Run\tM10.0\tBool\t%M20.0', 'Run'), 'M20.0');
   assert.match(plan('Run\tBool\t%M20.0\t%M10.0', 'Run'), /more than one address/);
   assert.equal(plan(`${head}Run\tBool\t%M20.0\t%M10.0`, 'Run'), 'M20.0');
-  assert.equal(plan('"Name","Path","Data Type","Logical Address","Comment"\n"Run","MW2","Bool","%M20.0","M1.0"', 'Run'), 'M20.0');
+  assert.equal(plan('"Name","Path","Data Type","Logical Address","Comment"\n"Run","Table","Bool","%M20.0","M1.0"', 'Run'), 'M20.0');
+  assert.match(plan('"Name","Path","Data Type","Logical Address","Comment"\n"Run","MW2","Bool","%M20.0","M1.0"', 'Run'), /does not agree/);
   assert.match(plan('"Run","text","BOOL","M10.0"', 'Run'), /not an address/);
   assert.match(plan('Run\t"Motor"\t%M20.0', 'Run'), /not supported/);
   // rows of STEP 7 after a table of TIA Portal
   const tia = '"Name","Path","Data Type","Logical Address","Comment"\n"Flow","Table","Bool","%M8.0",""\n';
   assert.equal(plan(`${tia}"Run","M 10.0","BOOL","M20.0"`, 'Run'), 'M10.0');
-  assert.equal(plan(`${tia}"Run","M 10.0","BOOL",""`, 'Run'), 'M10.0');
+  for (const c of ['', '%M20.0', '%M20.0 "x"']) {
+    assert.equal(plan(`${tia}"Run","M 10.0","BOOL","${c}"`, 'Run'), 'M10.0');
+    assert.equal(plan(`${head}\tM 10.0\tRun\t${c}`, 'Run'), 'M10.0');
+    assert.match(plan(`"Name","Path","Data Type","Logical Address"\n"Run","M 10.0","BOOL","${c}"`, 'Run'), /does not agree/);
+  }
+  assert.match(plan(`${tia}"Run","M 10.0","BOOL","%M20.0","x"`, 'Run'), /does not agree/);
+  assert.match(plan(`${tia}"Run","M 1x","BOOL","%M20.0"`, 'Run'), /not an address/);
   assert.equal(plan(`${tia}"Run","M 10.0","BOOL","M20.0"`, 'Flow'), 'M8.0');
   assert.match(plan(`${tia}"Run","MW2","Bool","","M1.0"`, 'Run'), /does not agree/);
   assert.match(plan('"Name","Path","Data Type","Logical Address"\n"Run","M 10.0","BOOL","M20.0"', 'Run'), /does not agree/);
@@ -228,6 +235,20 @@ test('names: the address of a table row comes from its column', () => {
     assert.deepEqual(new TagNames(text).errors, [], text);
     assert.equal(plan(text, 'Type'), 'MW2:int');
     assert.equal(plan(text, 'Run'), 'M10.0');
+  }
+  for (const wrong of ['Type of motor = MW', 'Type of motor =', 'Type of motor = MW4x']) {
+    const text = `Type of motor = MW2\n${wrong}\nRun = M10.0`;
+    assert.equal(new TagNames(text).errors.length, 1, text);
+    assert.match(plan(text, 'Type of motor'), /two times/);
+    assert.equal(plan(text, 'Run'), 'M10.0');
+  }
+  for (const line of ['Type of motor MW2', 'Type\tInt\t\t', 'Function of pump: MW2']) {
+    const text = `${line}\nRun = M10.0`;
+    assert.equal(new TagNames(text).errors.length, 1, text);
+    assert.equal(plan(text, 'Run'), 'M10.0');
+  }
+  for (const type of ['TYPE "U" // a = b', 'TYPE U { x := \'=\' }', 'TYPE "U" (* a = b *)', 'TYPE "U" : ']) {
+    assert.equal(plan(`${type}\nSTRUCT\na : INT;\nEND_STRUCT;\nEND_TYPE\n${source('u : "U";')}`, 'DB1.u.a'), 'DB1.DBW0:int', type);
   }
   assert.equal(plan('Type of motor = MW4 // M1.0', 'Type of motor'), 'MW4');
   assert.match(plan(`Type = MW0\n${rows}`, 'Type'), /two times/);
