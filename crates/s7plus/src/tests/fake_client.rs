@@ -99,6 +99,68 @@ fn format_plc_input(t: &Tag, x: &PlcValue) -> String {
     }
 }
 
+/// An instance DB of a standard FB (values of an S7-1500, FW S4.1): an FB with
+/// optimized access in it has no standard address, and the variables after it
+/// have the other offset. An array of FBs has its index.
+#[test]
+fn browse_instance_db() {
+    use crate::typeinfo::*;
+    let f = FakePlc::start().unwrap();
+    let c = dial(&f, Options::default());
+    let el = |lid, sdt, bits, kind, opt, non| Vartype {
+        lid,
+        softdatatype: sdt,
+        flags: VT_OPTIMIZED,
+        bit_info: bits,
+        offset: OffsetInfo { kind, opt_addr: opt, non_opt_addr: non, ..Default::default() },
+        ..Default::default()
+    };
+    let fb = |lid, kind, opt, non, rel| {
+        let mut e = el(lid, SDT_STRUCT, 0, kind, opt, non);
+        e.offset.relation_id = rel;
+        e
+    };
+    let mut subs = fb(6, OI_FB_ARRAY, 4, 14, 0x9300_0002);
+    (subs.offset.count, subs.offset.classic_size) = (2, 12);
+    (subs.offset.m_lower[0], subs.offset.m_count[0]) = (1, 2);
+    let add = |rid, vars: Vec<(&str, Vartype)>| {
+        let mut o = crate::object::Object::new(rid, CLASS_TYPE_INFO);
+        o.varnames = vars.iter().map(|(n, _)| n.to_string()).collect();
+        o.vartypes = Some(VartypeList { first_id: 1, elems: vars.into_iter().map(|(_, e)| e).collect() });
+        crate::client::lock(&c.types).types.insert(rid, Arc::new(o));
+    };
+    add(0x9300_0001, vec![("Q", el(1, SDT_BBOOL, 0, OI_STD, 5, 2))]);
+    add(0x9300_0002, vec![("s1", el(1, SDT_BOOL, 8, OI_STD, 4, 4))]);
+    add(
+        TI_DB2,
+        vec![
+            ("a", el(1, SDT_BOOL, 0x08, OI_STD, 0, 0)),
+            ("rt", fb(2, OI_FB_SFB, 2, 2, 0x9300_0001)),
+            ("b", el(3, SDT_BOOL, 0x09, OI_STD, 0, 8)),
+            ("w", el(4, SDT_INT, 8, OI_STD, 2, 10)),
+            ("subs", subs),
+        ],
+    );
+    let vars = c.browse().unwrap();
+    let got: Vec<_> = vars
+        .iter()
+        .filter_map(|v| v.name.strip_prefix("\"Std_DB\".").map(|n| (n, (!v.no_std).then_some((v.non_opt_offset, v.non_opt_bit)))))
+        .collect();
+    let want = [
+        ("a", Some((0, 0))),
+        ("rt.Q", None),
+        ("b", Some((0, 1))),
+        ("w", Some((2, 0))),
+        ("subs[1].s1", Some((8, 0))),
+        ("subs[2].s1", Some((20, 0))),
+    ];
+    assert_eq!(got, want);
+    let m = c.classic_addresses(&["\"Std_DB\".b", "\"Std_DB\".w", "\"Std_DB\".rt.Q"]).unwrap();
+    assert_eq!((m.len(), m["\"Std_DB\".b"].as_str(), m["\"Std_DB\".w"].as_str()), (2, "DB2.DBX0.1", "DB2.DBW2:int"));
+    let Ok(Symbol::Tag(t)) = c.resolve_symbol("\"Std_DB\".subs[2].s1") else { panic!("subs[2].s1") };
+    assert_eq!(t.addr.access_string(), "8A0E0002.6.1.1.1");
+}
+
 #[test]
 fn browse_and_symbolic_fake() {
     let f = FakePlc::start().unwrap();

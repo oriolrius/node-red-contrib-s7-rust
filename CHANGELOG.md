@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- S7comm tag names: instance DBs. Add the source of the FB (`.scl`, `.awl`), and the endpoint
+  calculates the addresses of its inputs, outputs and static variables, also of FBs, IEC timers and
+  counters and SFB 0 to 5 in it. The addresses are checked with an S7-1500 (PLCSIM Advanced) and a
+  CPU 319 (S7-PLCSIM V5.4).
+
+### Fixed
+
+- S7CommPlus: `s7 info` → `browse` lists the elements of an array of FB instances with their index
+  (`"DB".pumps[1].speed`), and these symbols can be read and written. Before, the index was not there
+  and the symbol did not work.
+- S7CommPlus: `s7 info` → `browse` gives the correct `stdOffset` and `stdBit` in an instance DB after an
+  FB with optimized access (`R_TRIG`, for example). The variables of such an FB have no `stdOffset`: they
+  have no address. Before, all the addresses after it were wrong.
+
 ## [1.6.0] - 2026-12-27
 
 ### Added

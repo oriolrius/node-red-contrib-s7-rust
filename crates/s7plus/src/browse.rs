@@ -12,7 +12,7 @@ use crate::object::Object;
 use crate::plcvalue::Tag;
 use crate::softdt::*;
 use crate::tree::{array_is_group, leaf_tag, Symbol};
-use crate::typeinfo::{OffsetInfo, Vartype};
+use crate::typeinfo::{OffsetInfo, Vartype, BOI_OPT_BIT_MASK};
 
 /// Cached type-info objects and DB list of a client.
 #[derive(Debug, Default)]
@@ -69,6 +69,9 @@ pub struct VarInfo {
     pub opt_bit: u8,
     pub non_opt_offset: u32,
     pub non_opt_bit: u8,
+    /// The variable is in an FB with optimized access (R_TRIG, for example)
+    /// in a standard block: it has no standard address.
+    pub no_std: bool,
     /// String/WString.
     pub max_len: u16,
 }
@@ -175,24 +178,37 @@ impl Client {
         for (area, tirid, prefix) in roots {
             let Ok(ti) = self.type_info(tirid) else { continue };
             let base = ItemAddress { area, sub_area: sub_area_for(area), ..Default::default() };
-            self.walk(&ti, &prefix, &base, 0, 0, 0, &mut out);
+            self.walk(&ti, &prefix, &base, 0, Some(0), 0, &mut out);
         }
         Ok(out)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn walk(&self, ti: &Object, prefix: &str, base: &ItemAddress, opt: u32, nonopt: u32, depth: usize, out: &mut Vec<VarInfo>) {
+    fn walk(&self, ti: &Object, prefix: &str, base: &ItemAddress, opt: u32, nonopt: Option<u32>, depth: usize, out: &mut Vec<VarInfo>) {
         let Some(vt) = &ti.vartypes else { return };
         if depth > MAX_BROWSE_DEPTH {
             return;
         }
+        let standard = is_standard(ti);
+        let mut shifted = false;
         for (i, e) in vt.elems.iter().enumerate() {
             let name = ti.varnames.get(i).cloned().unwrap_or_else(|| format!("lid{}", e.lid));
             let full = if prefix.is_empty() { name } else { format!("{prefix}.{name}") };
             let addr = base.child(e.lid);
             let o = &e.offset;
             let e_opt = opt.wrapping_add(o.opt_addr);
-            let e_non = nonopt.wrapping_add(o.non_opt_addr);
+            // An FB with optimized access has no memory in the image of a standard
+            // block. The standard offsets of the PLC count it: after one, only the
+            // other offset is the real one.
+            let mut e_non = nonopt.map(|n| n.wrapping_add(if shifted { o.opt_addr } else { o.non_opt_addr }));
+            if standard && o.is_fb() {
+                if let Ok(sub) = self.type_info(o.relation_id) {
+                    shifted = shifted || self.holds_optimized(&sub, depth);
+                    if !is_standard(&sub) {
+                        e_non = None;
+                    }
+                }
+            }
             if o.is_1dim() || o.is_mdim() {
                 self.array(e, &full, &addr, e_opt, e_non, depth, out);
             } else if o.has_relation() && e.softdatatype != SDT_DTL {
@@ -201,38 +217,58 @@ impl Client {
                 }
             } else {
                 leaf(e, full, addr, e_opt, e_non, true, out);
+                if shifted && e.softdatatype == SDT_BOOL {
+                    out.last_mut().unwrap().non_opt_bit = e.bit_info & BOI_OPT_BIT_MASK;
+                }
             }
         }
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn array(&self, e: &Vartype, name: &str, addr: &ItemAddress, opt: u32, non: u32, depth: usize, out: &mut Vec<VarInfo>) {
+    fn array(&self, e: &Vartype, name: &str, addr: &ItemAddress, opt: u32, non: Option<u32>, depth: usize, out: &mut Vec<VarInfo>) {
         let o = &e.offset;
         let (names, ids) = array_indexes(o, e.softdatatype);
         // a DTL is one item, also in an array
         if o.has_relation() && e.softdatatype != SDT_DTL {
             let Ok(sub) = self.type_info(o.relation_id) else { return };
-            let size = sub.attr(ATTR_TI_TCOM_SIZE).and_then(|v| v.v.as_u32()).unwrap_or(0);
+            let size = match o.classic_size {
+                0 => sub.attr(ATTR_TI_TCOM_SIZE).and_then(|v| v.v.as_u32()).unwrap_or(0),
+                n => n,
+            };
             for (k, n) in names.iter().enumerate() {
                 let off = (k as u32).wrapping_mul(size);
                 // arrays of structs have an extra 1 between the index and the member LID
                 let a = addr.child(ids[k]).child(1);
-                self.walk(&sub, &format!("{name}{n}"), &a, opt.wrapping_add(off), non.wrapping_add(off), depth + 1, out);
+                self.walk(&sub, &format!("{name}{n}"), &a, opt.wrapping_add(off), non.map(|n| n.wrapping_add(off)), depth + 1, out);
             }
             return;
         }
         let size = elem_size(e);
         for (k, n) in names.iter().enumerate() {
             let off = (k as u32).wrapping_mul(size);
-            leaf(e, format!("{name}{n}"), addr.child(ids[k]), opt.wrapping_add(off), non.wrapping_add(off), false, out);
+            leaf(e, format!("{name}{n}"), addr.child(ids[k]), opt.wrapping_add(off), non.map(|n| n.wrapping_add(off)), false, out);
             // a DB without optimized access: a Bool has one bit, a String starts at an even address
             let v = out.last_mut().unwrap();
+            let Some(non) = non else { continue };
             match e.softdatatype {
                 SDT_BOOL => (v.non_opt_offset, v.non_opt_bit) = (non.wrapping_add(k as u32 / 8), (k % 8) as u8),
                 SDT_STRING => v.non_opt_offset = non.wrapping_add((k as u32).wrapping_mul(size + size % 2)),
                 _ => {}
             }
         }
+    }
+
+    /// True when the FB with this type info has optimized access, or has an
+    /// instance of such an FB in it.
+    fn holds_optimized(&self, ti: &Object, depth: usize) -> bool {
+        let Some(vt) = &ti.vartypes else { return false };
+        if !is_standard(ti) || depth > MAX_BROWSE_DEPTH {
+            return true;
+        }
+        vt.elems.iter().filter(|e| e.offset.is_fb()).any(|e| match self.type_info(e.offset.relation_id) {
+            Ok(sub) => self.holds_optimized(&sub, depth + 1),
+            Err(_) => true,
+        })
     }
 
     /// Resolves a symbol: "Data_block_1".Tag, "DB".arr[3], "DB".s.x,
@@ -324,8 +360,16 @@ impl Client {
     }
 }
 
-fn leaf(e: &Vartype, name: String, addr: ItemAddress, opt: u32, non: u32, bits: bool, out: &mut Vec<VarInfo>) {
-    let mut v = VarInfo { name, softdatatype: e.softdatatype, addr, opt_offset: opt, non_opt_offset: non, ..Default::default() };
+fn leaf(e: &Vartype, name: String, addr: ItemAddress, opt: u32, non: Option<u32>, bits: bool, out: &mut Vec<VarInfo>) {
+    let mut v = VarInfo {
+        name,
+        softdatatype: e.softdatatype,
+        addr,
+        opt_offset: opt,
+        non_opt_offset: non.unwrap_or(0),
+        no_std: non.is_none(),
+        ..Default::default()
+    };
     if bits {
         let (o, n) = e.bit_offsets();
         v.opt_bit = o;
@@ -335,6 +379,12 @@ fn leaf(e: &Vartype, name: String, addr: ItemAddress, opt: u32, non: u32, bits: 
         v.max_len = e.offset.string_max();
     }
     out.push(v);
+}
+
+/// True for a block without optimized access (S7-1500: its elements are
+/// classic; an instance of an FB is not, it says nothing).
+fn is_standard(ti: &Object) -> bool {
+    ti.vartypes.as_ref().is_some_and(|vt| vt.elems.iter().any(|e| e.classic()) || vt.elems.iter().all(|e| e.offset.is_fb()))
 }
 
 fn quote_sym(s: &str) -> String {

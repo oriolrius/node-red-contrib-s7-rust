@@ -1,0 +1,117 @@
+TYPE UDT 201
+VERSION : 0.1
+  STRUCT
+   a : BOOL ;
+   b : REAL ;
+  END_STRUCT ;
+END_TYPE
+
+FUNCTION_BLOCK FB 201
+TITLE =sub
+VERSION : 0.1
+VAR_INPUT
+  in1 : BOOL ;
+END_VAR
+VAR_OUTPUT
+  out1 : BYTE  := B#16#51;
+END_VAR
+VAR
+  s1 : BOOL ;
+  s2 : DINT  := L#52;
+  s3 : BOOL  := TRUE;
+END_VAR
+BEGIN
+NETWORK
+TITLE =
+      BE    ;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK FB 200
+TITLE =instance layout
+VERSION : 0.1
+VAR_INPUT
+  i1 : BOOL  := TRUE;
+  i2 : BOOL ;
+  iB : BYTE  := B#16#1;
+  iT : TIMER ;
+  iD : BLOCK_DB ;
+  iStr : STRING  [5 ] := 'in';
+END_VAR
+VAR_OUTPUT
+  q1 : BOOL  := TRUE;
+  q2 : BOOL  := TRUE;
+END_VAR
+VAR_IN_OUT
+  io1 : BOOL  := TRUE;
+  ioI : INT  := 1234;
+  ioS : STRING ;
+  ioDt : DATE_AND_TIME ;
+  ioA : ARRAY  [0 .. 9 ] OF INT ;
+  ioU : UDT 201;
+  ioP : ANY ;
+  ioB : BYTE  := B#16#2;
+END_VAR
+VAR
+  x1 : BOOL  := TRUE;
+  u : UDT 201;
+  sub : FB 201;
+  x2 : BOOL  := TRUE;
+  ton1 : SFB 4;
+  m1 : BYTE  := B#16#11;
+  tp1 : SFB 3;
+  m2 : BYTE  := B#16#12;
+  tof1 : SFB 5;
+  m3 : BYTE  := B#16#13;
+  ctu1 : SFB 0;
+  m4 : BYTE  := B#16#14;
+  ctd1 : SFB 1;
+  m5 : BYTE  := B#16#15;
+  ctud1 : SFB 2;
+  m6 : BYTE  := B#16#16;
+  last : INT  := 4321;
+END_VAR
+VAR_TEMP
+  t1 : INT ;
+END_VAR
+BEGIN
+NETWORK
+TITLE =
+      BE    ;
+END_FUNCTION_BLOCK
+
+DATA_BLOCK DB 201
+TITLE =
+VERSION : 0.1
+ FB 200
+BEGIN
+   iStr := 'inst';
+   q1 := FALSE;
+   u.b := 1.500000e+000;
+   sub.in1 := TRUE;
+   sub.s2 := L#-7;
+   ton1.IN := TRUE;
+   ton1.PT := T#10MS;
+   ton1.Q := TRUE;
+   ton1.ET := T#11MS;
+   tp1.IN := TRUE;
+   tp1.PT := T#20MS;
+   tp1.Q := TRUE;
+   tp1.ET := T#21MS;
+   tof1.IN := TRUE;
+   tof1.PT := T#30MS;
+   tof1.Q := TRUE;
+   tof1.ET := T#31MS;
+   ctu1.R := TRUE;
+   ctu1.PV := 41;
+   ctu1.Q := TRUE;
+   ctu1.CV := 42;
+   ctd1.LOAD := TRUE;
+   ctd1.PV := 51;
+   ctd1.Q := TRUE;
+   ctd1.CV := 52;
+   ctud1.CD := TRUE;
+   ctud1.LOAD := TRUE;
+   ctud1.PV := 61;
+   ctud1.QD := TRUE;
+   ctud1.CV := 62;
+END_DATA_BLOCK

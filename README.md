@@ -257,14 +257,20 @@ Speed = MD4:real                one name = address in each line
 
 - the symbol table of STEP 7 (`.sdf`, `.asc` or `.seq`), or rows copied from a PLC tag table of TIA
   Portal;
-- sources of DBs and types: TIA Portal *Generate source from blocks* (`.db`, `.udt`), STEP 7
-  *Generate source* (`.awl`). The endpoint calculates the address of each member, so
+- sources of DBs, types and FBs: TIA Portal *Generate source from blocks* (`.db`, `.udt`, `.scl`),
+  STEP 7 *Generate source* (`.awl`). The endpoint calculates the address of each member, so
   `"Motors".pump[2].speed` and `"Motors".pump` work in `s7 read`, `s7 write` and `s7 watch`.
   `s7 info` → `names` lists the names with their addresses.
 
 > **After a change of a DB in the PLC, put its new source in the endpoint.** The node cannot see that
 > the addresses are old: a write can go to another variable. DBs with optimized access have no
-> addresses (use S7CommPlus). Instance DBs of FBs are not supported.
+> addresses (use S7CommPlus).
+
+An **instance DB** also needs the source of its FB, and of the FBs and types in it. The IEC timers and
+counters of TIA Portal and the SFB 0 to 5 of STEP 7 (`CTU`, `CTD`, `CTUD`, `TP`, `TON`, `TOF`) need no
+source. An in/out parameter that is a structure, an array or a text is a pointer in the DB: it has no
+value, so read the other members one by one or by structure, not the whole DB. An FB with optimized
+access in an FB without it (also `R_TRIG` and `F_TRIG`) has no address.
 
 The calculated addresses are the same as those of an S7-1500 (PLCSIM Advanced) and of a CPU 319
 (S7-PLCSIM V5.4). In a DB of an S7-300/400, each row of a `Bool` array with more dimensions starts at a

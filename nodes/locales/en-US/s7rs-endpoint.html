@@ -25,15 +25,16 @@
       A line that starts with <code>//</code> or <code>#</code> is a comment.</li>
     <li>the symbol table of STEP 7 (export as <code>.sdf</code>, <code>.asc</code> or <code>.seq</code>)</li>
     <li>rows copied from a PLC tag table of TIA Portal</li>
-    <li>sources of DBs and types (<code>DATA_BLOCK</code>, <code>TYPE</code>): in TIA Portal
-      <i>Generate source from blocks</i> (<code>.db</code>, <code>.udt</code>), in STEP 7 <i>Generate
+    <li>sources of DBs, types and FBs (<code>DATA_BLOCK</code>, <code>TYPE</code>,
+      <code>FUNCTION_BLOCK</code>): in TIA Portal <i>Generate source from blocks</i>
+      (<code>.db</code>, <code>.udt</code>, <code>.scl</code>), in STEP 7 <i>Generate
       source</i> (<code>.awl</code>). The node calculates the address of each member.</li>
   </ul>
   <p>A DB with a name in its source also needs its number: <code>"Motors" = DB5</code>, or its row in the
     symbol table. A DB with optimized access has no addresses: use S7CommPlus, or turn it off in the
     properties of the DB. After a change of the DB in the PLC, put the new source here: the node cannot
-    see that the addresses are old, and <b>a write can go to another variable</b>. Instance DBs of FBs are
-    not supported. For an S7-300/400, set also "CPU": the addresses of some arrays depend on
+    see that the addresses are old, and <b>a write can go to another variable</b>. An instance DB also
+    needs the source of its FB. A change of the FB changes the addresses too. For an S7-300/400, set also "CPU": the addresses of some arrays depend on
     it.</p>
   <p>Names ignore upper and lower case. An address always wins against a name without quotes: write
     <code>"M1"</code> for a tag with the name M1, and <code>"DB1".b0</code> for the member b0 of DB1

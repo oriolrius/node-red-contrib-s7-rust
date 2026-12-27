@@ -1,7 +1,8 @@
 // Live test (manual, not part of npm test): the tag names of S7comm (lib/names.js).
-// node test/plcsim/live_names.js         DB9 "TestStd" of an S7-1500 (PLCSIM Advanced): each variable
+// node test/plcsim/live_names.js         DB9 "TestStd" and the instance DB10 "TestInst" of an S7-1500 (PLCSIM Advanced): each variable
 //   is written by symbol (S7CommPlus) and read by name (S7comm), and the other way.
-// node test/plcsim/live_names.js 300     DB200 (fixtures/layout.awl, start values) of an S7-300, read only
+// node test/plcsim/live_names.js 300     DB200 and the instance DB201 (fixtures/layout.awl and instance.awl,
+//   start values) of an S7-300, read only
 // PLC_HOST: default 192.168.0.1 (S7-1500) or 192.168.0.10 (S7-300, NetToPLCsim)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,7 +13,7 @@ const { TagNames } = require('../../lib/names');
 const fixture = (f) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', f), 'utf8');
 const old = process.argv[2] === '300';
 const host = process.env.PLC_HOST || (old ? '192.168.0.10' : '192.168.0.1');
-const names = old ? new TagNames(`Layout = DB200\n${fixture('layout.awl')}`, '300') : new TagNames(`"TestStd" = DB9\n${fixture('TestStd.db')}`, '1500');
+const names = old ? new TagNames(`Layout = DB200\nInst = DB201\n${fixture('layout.awl')}\n${fixture('instance.awl')}`, '300') : new TagNames(`"TestStd" = DB9\n"TestInst" = DB10\n${fixture('TestStd.db')}\n${fixture('TestInst.scl')}`, '1500');
 const b = new NapiBridge();
 const read = async (conn, tag) => {
   const v = (await b.read(conn, [tag])).values[0];
@@ -34,16 +35,36 @@ async function s7300() {
   assert.deepEqual([v.m1, v.m2, v.m3, v.m4, v.m5, v.m6, v.m7], [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual([v.ch, v.strs], [['a', 'b', ';'], ['one', 'two']]);
   assert.deepEqual([v.x1, v.st, v.s5, v.tod1, v.last], [true, { a: 10, r: 1.5 }, 120000, 3600000, true]);
+  const want = {
+    i1: true, i2: false, iB: 1, iStr: 'inst', q1: false, q2: true, io1: true, ioI: 1234, ioB: 2, x1: true, u: { a: false, b: 1.5 },
+    sub: { in1: true, out1: 0x51, s1: false, s2: -7, s3: true }, x2: true,
+    ton1: { IN: true, PT: 10, Q: true, ET: 11 }, tp1: { IN: true, PT: 20, Q: true, ET: 21 }, tof1: { IN: true, PT: 30, Q: true, ET: 31 },
+    ctu1: { CU: false, R: true, PV: 41, Q: true, CV: 42 }, ctd1: { CD: false, LOAD: true, PV: 51, Q: true, CV: 52 },
+    ctud1: { CU: false, CD: true, R: false, LOAD: true, PV: 61, QU: false, QD: true, CV: 62 },
+    m1: 0x11, m2: 0x12, m3: 0x13, m4: 0x14, m5: 0x15, m6: 0x16, last: 4321,
+  };
+  for (const [k, x] of Object.entries(want)) assert.deepEqual(await read('c', `Inst.${k}`), x, k);
 }
 
 async function s71500() {
   await b.open({ conn: 'p', host, port: 102, protocol: 's7plus', tls: true });
   await b.open({ conn: 'c', host, port: 102, protocol: 's7', cpu: '1500', names });
-  const DB = '"TestStd"';
-  const before = await read('c', DB);
+  for (const db of ['TestStd', 'TestInst']) await bothWays(db);
+}
+
+async function bothWays(db) {
+  const DB = `"${db}"`;
+  // the in/out pointers of an instance DB have no value: only its members can be read
+  const parts = db === 'TestStd' ? [DB] : Object.keys(JSON.parse(fixture(`${db}.json`))).map((k) => `${DB}.${k}`);
+  const all = async () => {
+    const v = [];
+    for (const p of parts) v.push(await read('c', p));
+    return v;
+  };
+  const before = await all();
   let n = 0;
   try {
-    for (const [name, address] of Object.entries(JSON.parse(fixture('TestStd.json')))) {
+    for (const [name, address] of Object.entries(JSON.parse(fixture(`${db}.json`)))) {
       const tag = `${DB}.${name}`;
       const type = address.split(':')[1] || 'bool';
       // two values, and the same values as S7CommPlus gives them
@@ -68,10 +89,10 @@ async function s71500() {
       n++;
     }
   } finally {
-    await write('c', DB, before);
+    for (const [i, p] of parts.entries()) await write('c', p, before[i]);
   }
-  assert.deepEqual(await read('c', DB), before);
-  console.log('variables', n);
+  assert.deepEqual(await all(), before);
+  console.log(db, 'variables', n);
 }
 
 (old ? s7300() : s71500())

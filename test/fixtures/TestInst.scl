@@ -1,0 +1,154 @@
+TYPE "InstUdt"
+VERSION : 0.1
+   STRUCT
+      a : Bool;
+      b : Real;
+   END_STRUCT;
+END_TYPE
+
+FUNCTION_BLOCK "TestSubFb"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+   VAR_INPUT
+      in1 : Bool;
+   END_VAR
+   VAR_OUTPUT
+      out1 : Byte;
+   END_VAR
+   VAR
+      s1 : Bool;
+      s2 : DInt;
+      s3 : Bool;
+   END_VAR
+BEGIN
+	#s2 := #s2;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK "TestOptFb"
+{ S7_Optimized_Access := 'TRUE' }
+VERSION : 0.1
+   VAR_INPUT
+      o1 : Bool;
+      o2 : DInt;
+   END_VAR
+BEGIN
+	#o2 := #o2;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK "TestSub2Fb"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+   VAR_INPUT
+      n1 : Int;
+   END_VAR
+   VAR
+      t2 : R_TRIG;
+      n2 : Int;
+      o : "TestOptFb";
+      n3 : Bool;
+   END_VAR
+BEGIN
+	#n2 := #n2;
+END_FUNCTION_BLOCK
+
+FUNCTION_BLOCK "TestFb"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+   VAR_INPUT
+      i1 : Bool;
+      i2 : Bool;
+      iB : Byte;
+      iStr : String[5];
+   END_VAR
+
+   VAR_OUTPUT
+      q1 : Bool;
+      q2 : Bool;
+   END_VAR
+
+   VAR_IN_OUT
+      io1 : Bool;
+      ioI : Int;
+      ioL : LReal;
+      ioS : String;
+      ioDtl {InstructionName := 'DTL'; LibVersion := '1.0'} : DTL;
+      ioDt : Date_And_Time;
+      ioA : Array[0..9] of Int;
+      ioU : "InstUdt";
+      ioB : Byte;
+   END_VAR
+
+   VAR
+      x1 : Bool;
+      u : "InstUdt";
+      sub : "TestSubFb";
+      x2 : Bool;
+      ton1 {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : TON_TIME;
+      m1 : Byte;
+      tp1 {InstructionName := 'TP_TIME'; LibVersion := '1.0'} : TP_TIME;
+      m2 : Byte;
+      tof1 {InstructionName := 'TOF_TIME'; LibVersion := '1.0'} : TOF_TIME;
+      m3 : Byte;
+      tonr1 {InstructionName := 'TONR_TIME'; LibVersion := '1.0'} : TONR_TIME;
+      m4 : Byte;
+      iec1 {InstructionName := 'IEC_TIMER'; LibVersion := '1.0'} : IEC_TIMER;
+      m5 : Byte;
+      ctu1 {InstructionName := 'CTU_INT'; LibVersion := '1.0'} : CTU_INT;
+      m6 : Byte;
+      ctd1 {InstructionName := 'CTD_INT'; LibVersion := '1.0'} : CTD_INT;
+      m7 : Byte;
+      ctud1 {InstructionName := 'CTUD_INT'; LibVersion := '1.0'} : CTUD_INT;
+      m8 : Byte;
+      cnt1 {InstructionName := 'IEC_COUNTER'; LibVersion := '1.0'} : IEC_COUNTER;
+      m9 : Byte;
+      rt {InstructionName := 'R_TRIG'; LibVersion := '1.0'} : R_TRIG;
+      m10 : Byte;
+      ft {InstructionName := 'F_TRIG'; LibVersion := '1.0'} : F_TRIG;
+      m11 : Byte;
+      ltim {InstructionName := 'TON_LTIME'; LibVersion := '1.0'} : TON_LTIME;
+      m12 : Byte;
+      ctul {InstructionName := 'CTU_DINT'; LibVersion := '1.0'} : CTU_DINT;
+      bA : Bool;
+      rt2 {InstructionName := 'R_TRIG'; LibVersion := '1.0'} : R_TRIG;
+      bB : Bool;
+      opt1 : "TestOptFb";
+      bC : Bool;
+      m13 : Byte;
+      opt2 : "TestOptFb";
+      w1 : Word;
+      nest : "TestSub2Fb";
+      m14 : Byte;
+      tons {InstructionName := 'TON_TIME'; LibVersion := '1.0'} : Array[0..1] of TON_TIME;
+      m15 : Byte;
+      subs : Array[1..2] of "TestSubFb";
+      m16 : Byte;
+      cuu {InstructionName := 'CTU_UDINT'; LibVersion := '1.0'} : CTU_UDINT;
+      m17 : Byte;
+      cud {InstructionName := 'CTUD_UINT'; LibVersion := '1.0'} : CTUD_UINT;
+      last : Byte;
+   END_VAR
+
+   VAR_TEMP
+      t1 : Int;
+   END_VAR
+
+   VAR CONSTANT
+      C1 : Int := 5;
+   END_VAR
+
+
+BEGIN
+
+	 #x2 := #x2;
+
+END_FUNCTION_BLOCK
+
+DATA_BLOCK "TestInst"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+"TestFb"
+
+BEGIN
+   iB := 16#A1;
+END_DATA_BLOCK

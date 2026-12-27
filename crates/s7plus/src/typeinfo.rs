@@ -77,9 +77,20 @@ impl OffsetInfo {
         matches!(self.kind, OI_STRUCT_ELEM_ARR1 | OI_ARRAY_1DIM | OI_STRUCT_ELEM_STR_A1 | OI_STRUCT_1DIM)
     }
 
-    /// True for a multi-dimensional array.
+    /// True for a multi-dimensional array. An array of FB instances has this
+    /// form also with one dimension.
     pub fn is_mdim(&self) -> bool {
-        matches!(self.kind, OI_STRUCT_ELEM_ARRM | OI_ARRAY_MDIM | OI_STRUCT_ELEM_STR_AM | OI_STRUCT_MDIM)
+        matches!(self.kind, OI_STRUCT_ELEM_ARRM | OI_ARRAY_MDIM | OI_STRUCT_ELEM_STR_AM | OI_STRUCT_MDIM) || self.is_fb_array()
+    }
+
+    /// An array of FB instances. Its kind is 0, so an empty value has it too.
+    fn is_fb_array(&self) -> bool {
+        self.kind == OI_FB_ARRAY && self.relation_id != 0
+    }
+
+    /// True for an instance of an FB in an FB, or an array of them.
+    pub(crate) fn is_fb(&self) -> bool {
+        self.kind == OI_FB_SFB || self.is_fb_array()
     }
 
     /// Max length of a String/WString. The PLC gives this length and the size (two

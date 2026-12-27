@@ -55,6 +55,9 @@ fn norm_sym(s: &str) -> String {
 
 /// The classic address of one variable. prefix is "DB11.DB", "M", "I" or "Q".
 pub(crate) fn classic_for(prefix: &str, v: &VarInfo) -> String {
+    if v.no_std {
+        return String::new();
+    }
     let off = v.non_opt_offset;
     let db = prefix.starts_with("DB");
     let area = prefix.strip_suffix(".DB").unwrap_or(prefix);
