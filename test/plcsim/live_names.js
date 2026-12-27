@@ -3,7 +3,9 @@
 //   is written by symbol (S7CommPlus) and read by name (S7comm), and the other way.
 // node test/plcsim/live_names.js 300     DB200 and the instance DB201 (fixtures/layout.awl and instance.awl,
 //   start values) of an S7-300, read only
-// PLC_HOST: default 192.168.0.1 (S7-1500) or 192.168.0.10 (S7-300, NetToPLCsim)
+// node test/plcsim/live_names.js 1200    the same DBs (DB2, DB3) in an S7-1200 G2 (PLCSIM Advanced), without the S5TIME and
+//   DATE_AND_TIME variables: that CPU does not have these types
+// PLC_HOST: default 192.168.0.1 (S7-1500), 192.168.0.2 (S7-1200) or 192.168.0.10 (S7-300, NetToPLCsim)
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,8 +14,12 @@ const { NapiBridge } = require('../../lib/napi-bridge');
 const { TagNames } = require('../../lib/names');
 const fixture = (f) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', f), 'utf8');
 const old = process.argv[2] === '300';
-const host = process.env.PLC_HOST || (old ? '192.168.0.10' : '192.168.0.1');
-const names = old ? new TagNames(`Layout = DB200\nInst = DB201\n${fixture('layout.awl')}\n${fixture('instance.awl')}`, '300') : new TagNames(`"TestStd" = DB9\n"TestInst" = DB10\n${fixture('TestStd.db')}\n${fixture('TestInst.scl')}`, '1500');
+const g2 = process.argv[2] === '1200';
+const cpu = g2 ? '1200' : '1500';
+const source = (f) => (g2 ? fixture(f).split('\n').filter((l) => !/: *(S5Time|Date_And_Time)/i.test(l)).join('\n') : fixture(f));
+const variables = (db) => Object.entries(JSON.parse(fixture(`${db}.json`))).filter(([, a]) => !g2 || !/:(s5time|dt)$/.test(a));
+const host = process.env.PLC_HOST || (old ? '192.168.0.10' : g2 ? '192.168.0.2' : '192.168.0.1');
+const names = old ? new TagNames(`Layout = DB200\nInst = DB201\n${fixture('layout.awl')}\n${fixture('instance.awl')}`, '300') : new TagNames(`"TestStd" = DB${g2 ? 2 : 9}\n"TestInst" = DB${g2 ? 3 : 10}\n${source('TestStd.db')}\n${source('TestInst.scl')}`, cpu);
 const b = new NapiBridge();
 const read = async (conn, tag) => {
   const v = (await b.read(conn, [tag])).values[0];
@@ -48,14 +54,14 @@ async function s7300() {
 
 async function s71500() {
   await b.open({ conn: 'p', host, port: 102, protocol: 's7plus', tls: true });
-  await b.open({ conn: 'c', host, port: 102, protocol: 's7', cpu: '1500', names });
+  await b.open({ conn: 'c', host, port: 102, protocol: 's7', cpu, names });
   for (const db of ['TestStd', 'TestInst']) await bothWays(db);
 }
 
 async function bothWays(db) {
   const DB = `"${db}"`;
   // the in/out pointers of an instance DB have no value: only its members can be read
-  const parts = db === 'TestStd' ? [DB] : Object.keys(JSON.parse(fixture(`${db}.json`))).map((k) => `${DB}.${k}`);
+  const parts = db === 'TestStd' ? [DB] : variables(db).map(([k]) => `${DB}.${k}`);
   const all = async () => {
     const v = [];
     for (const p of parts) v.push(await read('c', p));
@@ -64,7 +70,7 @@ async function bothWays(db) {
   const before = await all();
   let n = 0;
   try {
-    for (const [name, address] of Object.entries(JSON.parse(fixture(`${db}.json`)))) {
+    for (const [name, address] of variables(db)) {
       const tag = `${DB}.${name}`;
       const type = address.split(':')[1] || 'bool';
       // two values, and the same values as S7CommPlus gives them

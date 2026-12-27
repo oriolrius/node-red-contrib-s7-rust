@@ -71,6 +71,8 @@ pub struct FakeState {
     conns: Vec<(SocketAddr, TcpStream)>,
     /// Refuse a session without TLS, like PLCSIM Advanced V8 (FW S4.1).
     pub require_tls: bool,
+    /// No access control: the session answer has the status 17 and is not a failure.
+    pub open_access: bool,
     pub model: FakeModel,
 }
 
@@ -156,6 +158,7 @@ impl FakePlc {
             paom: "1;6ES7 212-1BE31-0XB0 ;V3.0".into(),
             conns: Vec::new(),
             require_tls: false,
+            open_access: false,
             model: FakeModel::new(),
         }));
         let stop = Arc::new(AtomicBool::new(false));
@@ -484,7 +487,8 @@ impl Fake {
                         w.u32(0);
                         return self.reply(ver, m, &w.b);
                     }
-                    w.vlq64(0);
+                    // S7-1200 G2 FW V4.1 without access control (PLCSIM Advanced V8)
+                    w.vlq64(if self.st().open_access { 0x6022_8000_012b_0011 } else { 0 });
                     w.byte(2);
                     w.vlq32(0x39c);
                     w.vlq32(0x395);

@@ -272,8 +272,8 @@ source. An in/out parameter that is a structure, an array or a text is a pointer
 value, so read the other members one by one or by structure, not the whole DB. An FB with optimized
 access in an FB without it (also `R_TRIG` and `F_TRIG`) has no address.
 
-The calculated addresses are the same as those of an S7-1500 (PLCSIM Advanced) and of a CPU 319
-(S7-PLCSIM V5.4). In a DB of an S7-300/400, each row of a `Bool` array with more dimensions starts at a
+The calculated addresses are the same as those of an S7-1500 and an S7-1200 G2 (PLCSIM Advanced) and
+of a CPU 319 (S7-PLCSIM V5.4). In a DB of an S7-300/400, each row of a `Bool` array with more dimensions starts at a
 new byte: set "CPU" in the endpoint, the layout depends on it. The values are those of the
 address types: `DATE_AND_TIME` and `DTL` are in the time zone of the Node-RED host (S7CommPlus: UTC),
 `LTIME` is in ns.

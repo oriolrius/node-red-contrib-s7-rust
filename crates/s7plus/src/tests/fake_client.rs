@@ -41,6 +41,16 @@ fn type_info_round_trip() {
     }
 }
 
+/// A CPU without access control answers the session request with bit 62 and the code 17: the
+/// session exists. It is not a failure (bit 63).
+#[test]
+fn session_without_access_control() {
+    let f = FakePlc::start().unwrap();
+    f.lock().open_access = true;
+    let c = dial(&f, Options::default());
+    assert_eq!(c.session(), 0x39c);
+}
+
 #[test]
 fn client_against_fake() {
     let f = FakePlc::start().unwrap();
