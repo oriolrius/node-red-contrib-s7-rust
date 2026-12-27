@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-27
+
 ### Added
 
 - S7comm tag names: instance DBs. Add the source of the FB (`.scl`, `.awl`), and the endpoint
@@ -24,6 +26,7 @@ All notable changes to this project are documented here. The format follows
 - S7comm tag names: a source of a DB or a type kept no member with the name `name`, `version`, `author` or
   `family` when `STRUCT` was in the first line, and the addresses after it were wrong. An attribute
   without its `}` is now an error. Before, the variables up to the next `}` were not there.
+  A text that does not end in its line and an `S7_Optimized_Access` that is not readable are errors too.
 
 ## [1.6.0] - 2026-12-27
 
@@ -445,7 +448,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.4.1...v1.4.2
