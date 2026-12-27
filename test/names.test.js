@@ -125,6 +125,15 @@ test('names: sources of TIA Portal for an S7-300: TON, CTU… are SFB 0 to 5', (
   assert.match(JSON.stringify(new TagNames(src, '1500').errors), /TON is a block of an S7-300\/400 only/i);
   assert.match(JSON.stringify(new TagNames(`${src}\n"TON" = DB7`, '300').errors), /ton is a type of the system and also a name/);
   assert.deepEqual(new TagNames(`"TON","SFB 4","SFB 4",""\n${src}`, '300').errors, []);
+  // a DB of the block itself, with its symbols
+  const direct = (name, sfb, type = sfb, cpu = '300') => new TagNames(`"T","DB 1","SFB ${type}",""\n"${name}","SFB ${sfb}","SFB ${sfb}",""\nDATA_BLOCK DB 1\n${name}\nBEGIN\nEND_DATA_BLOCK`, cpu);
+  for (const [name, n, member, a] of [['CTU', 0, 'CV', 'W6:int'], ['CTD', 1, 'CV', 'W6:int'], ['CTUD', 2, 'CV', 'W6:int'], ['TP', 3, 'ET', 'D8:time'], ['TON', 4, 'ET', 'D8:time'], ['TOF', 5, 'ET', 'D8:time']]) {
+    for (const cpu of ['300', '400', '']) assert.deepEqual(addr(direct(name, n, n, cpu), `T.${member}`), [`DB1.DB${a}`], `${name} ${cpu}`);
+    const other = (n + 1) % 6;
+    assert.match(JSON.stringify(direct(name, n, other).errors), /not a DB of the type SFB/, name); // the type of the DB is another SFB
+    assert.match(JSON.stringify(direct(name, other).errors), /is a type of the system and also a name|not a DB of the type/, name); // the name is another SFB
+    assert.throws(() => direct(name, other).plan(`T.${member}`), name);
+  }
 });
 
 test('names: errors of instance DBs', () => {
