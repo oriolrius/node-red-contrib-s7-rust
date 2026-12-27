@@ -23,6 +23,20 @@ fn open(addr: &str, cpu: &str) -> Endpoint {
     Endpoint::open("c1", &cfg, &Log::discard()).unwrap().0
 }
 
+/// An item that passes the end of the 24-bit addresses is refused: its last part
+/// does not go to the start of the DB.
+#[test]
+fn item_after_the_last_address() {
+    use crate::wire::{Item, AREA_DB};
+    let f = FakeCpu::new(240);
+    let c = crate::client::Client::new(super::opts(&f.start()));
+    let it = Item::bytes(AREA_DB, 1, 0x1F_FF00, 300);
+    assert!(c.run(|cn| cn.write(&[it], &[vec![7u8; 300]])).unwrap_err().to_string().contains("out of range"));
+    assert!(c.run(|cn| cn.read(&[it])).unwrap_err().to_string().contains("out of range"));
+    let first = c.run(|cn| cn.read(&[Item::bytes(AREA_DB, 1, 0, 50)])).unwrap();
+    assert_eq!(first[0].as_ref().unwrap(), &vec![0u8; 50]);
+}
+
 /// Values larger than the PDU go in several requests; a refused part is an
 /// error of its tag only.
 #[test]

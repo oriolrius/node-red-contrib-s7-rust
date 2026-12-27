@@ -229,6 +229,15 @@ impl Item {
         matches!(self.kind(), TS_TIMER | TS_COUNTER)
     }
 
+    /// Rejects an item (made without a tag) whose last byte is after the 24-bit
+    /// address range: a part of it would go to the start of the area.
+    fn check_range(&self) -> Result<()> {
+        match self.kind() {
+            TS_TIMER | TS_COUNTER => Ok(()), // element numbers
+            _ => crate::addr::check_bytes("item", self.start.into(), self.size()),
+        }
+    }
+
     /// Number of data bytes the item carries.
     pub fn size(&self) -> usize {
         match self.kind() {
@@ -616,6 +625,7 @@ impl Conn {
         // (item, original index, offset)
         let mut req: Vec<(Item, usize, usize)> = Vec::with_capacity(items.len());
         for (i, it) in items.iter().enumerate() {
+            it.check_range()?;
             if it.kind() == TS_BYTE && it.count as usize > chunk {
                 let mut off = 0;
                 while off < it.count as usize {
@@ -698,6 +708,7 @@ impl Conn {
         let mut owner: Vec<usize> = Vec::with_capacity(items.len());
         for (i, it) in items.iter().enumerate() {
             let v = values[i].as_ref();
+            it.check_range()?;
             if v.len() != it.size() {
                 return Err(local(format!("item {i}: value has {} bytes, item needs {}", v.len(), it.size())));
             }
