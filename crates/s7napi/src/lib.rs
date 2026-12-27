@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use napi::bindgen_prelude::{Array, Either, FnArgs, Function, JsObjectValue, JsValue, Null, Object, ToNapiValue, Unknown};
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
-use napi::{sys, Env, JsDeferred, Status, ValueType};
+use napi::{sys, Env, JsDeferred, KeyCollectionMode, KeyConversion, KeyFilter, Property, PropertyAttributes, Status, ValueType};
 use napi_derive::napi;
 use s7::Val;
 
@@ -549,7 +549,14 @@ impl ToNapiValue for JsVal<'_> {
                 Val::Obj(m) => {
                     let mut o = Object::new(&Env::from_raw(env))?;
                     for (k, v) in m {
-                        o.set(k.as_str(), JsVal(v))?;
+                        if k == "__proto__" {
+                            // an assignment would change the prototype of the object
+                            let attrs = PropertyAttributes::Writable | PropertyAttributes::Enumerable | PropertyAttributes::Configurable;
+                            let p = Property::new().with_utf8_name(k)?.with_napi_value(&Env::from_raw(env), JsVal(v))?;
+                            o.define_properties(&[p.with_property_attributes(attrs)])?;
+                        } else {
+                            o.set(k.as_str(), JsVal(v))?;
+                        }
                     }
                     Ok(o.raw())
                 }
@@ -562,11 +569,20 @@ impl ToNapiValue for JsVal<'_> {
 /// itself).
 const MAX_JS_DEPTH: usize = 64;
 
+/// The most values (array elements and members) in one JS value to write: an
+/// object that contains another one many times can be very large.
+const MAX_JS_VALUES: usize = 1_000_000;
+
 fn js_to_val(v: &Unknown<'_>) -> Result<Val, String> {
-    js_to_val_at(v, 0)
+    js_to_val_at(v, 0, &mut { MAX_JS_VALUES })
 }
 
-fn js_to_val_at(v: &Unknown<'_>, depth: usize) -> Result<Val, String> {
+/// `left`: how many more values the conversion can visit.
+fn js_to_val_at(v: &Unknown<'_>, depth: usize, left: &mut usize) -> Result<Val, String> {
+    let mut take = |n: usize| -> Result<(), String> {
+        *left = left.checked_sub(n).ok_or_else(|| format!("the value has more than {MAX_JS_VALUES} elements"))?;
+        Ok(())
+    };
     if depth > MAX_JS_DEPTH {
         return Err("the value has too many levels".into());
     }
@@ -591,9 +607,10 @@ fn js_to_val_at(v: &Unknown<'_>, depth: usize) -> Result<Val, String> {
                 let o: Object<'_> = unsafe { v.cast() }.map_err(e)?;
                 let n: u32 =
                     o.get_named_property::<Unknown>("length").map_err(e)?.coerce_to_number().map_err(e)?.get_uint32().map_err(e)?;
+                take(n as usize)?;
                 let mut l = Vec::with_capacity(n as usize);
                 for i in 0..n {
-                    l.push(js_to_val_at(&o.get_element::<Unknown>(i).map_err(e)?, depth + 1)?);
+                    l.push(js_to_val_at(&o.get_element::<Unknown>(i).map_err(e)?, depth + 1, left)?);
                 }
                 Ok(Val::List(l))
             } else if v.is_date().map_err(e)? {
@@ -604,10 +621,21 @@ fn js_to_val_at(v: &Unknown<'_>, depth: usize) -> Result<Val, String> {
                 // members of a structure; one with undefined is not there (as in JSON)
                 let o: Object<'_> = unsafe { v.cast() }.map_err(e)?;
                 let mut m = Vec::new();
-                for k in Object::keys(&o).map_err(e)? {
+                // own members only: not those of the prototype
+                let keys = o
+                    .get_all_property_names(KeyCollectionMode::OwnOnly, KeyFilter::Enumerable, KeyConversion::NumbersToStrings)
+                    .map_err(e)?;
+                let n = keys.get_array_length().map_err(e)?;
+                take(n as usize)?;
+                for i in 0..n {
+                    let k = keys.get_element::<Unknown>(i).map_err(e)?;
+                    if k.get_type().map_err(e)? != ValueType::String {
+                        continue; // a symbol
+                    }
+                    let k = text(k)?;
                     let x = o.get_named_property::<Unknown>(&k).map_err(e)?;
                     if x.get_type().map_err(e)? != ValueType::Undefined {
-                        let x = js_to_val_at(&x, depth + 1).map_err(|m| format!("{k}: {m}"))?;
+                        let x = js_to_val_at(&x, depth + 1, left).map_err(|m| format!("{k}: {m}"))?;
                         m.push((k, x));
                     }
                 }
@@ -1021,6 +1049,16 @@ mod fakes {
         let keep = KEEP.lock().unwrap();
         let f = keep.iter().filter_map(|b| b.downcast_ref::<s7plus::fake::FakePlc>()).find(|f| f.addr() == addr)?;
         f.tls_cert().map(|d| s7plus::x509::pem(&d))
+    }
+
+    /// A download on the fake S7CommPlus PLC at `addr`: the members of the UDT
+    /// get other LIDs.
+    #[napi]
+    pub fn fake_s7plus_download(addr: String) {
+        let keep = KEEP.lock().unwrap();
+        if let Some(f) = keep.iter().filter_map(|b| b.downcast_ref::<s7plus::fake::FakePlc>()).find(|f| f.addr() == addr) {
+            f.lock().model.move_udt();
+        }
     }
 
     /// Closes every client connection of the fake S7CommPlus PLC at `addr`.

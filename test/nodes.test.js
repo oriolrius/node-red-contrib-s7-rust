@@ -241,6 +241,8 @@ test('S7CommPlus: structures, arrays of structures and whole DBs', async () => {
   const db = await read(DB);
   assert.equal(db.Str, 'a,b');
   assert.deepEqual(db.SA[0], { x: 1, y: 0.5 });
+  assert.ok(Object.hasOwn(db, '__proto__') && Object.getPrototypeOf(db) === Object.prototype);
+  Object.defineProperty(db, '__proto__', { value: 7, enumerable: true, configurable: true, writable: true });
   await write(DB, db);
   assert.deepEqual(await read(DB), db);
 
@@ -251,10 +253,39 @@ test('S7CommPlus: structures, arrays of structures and whole DBs', async () => {
   await assert.rejects(write(SA, [{ x: 1 }]), /needs 2 elements, got 1/);
   await assert.rejects(write('"Data_block_1".Int1', { a: 1 }), /objects are not S7 values/);
   await assert.rejects(write('MW10:int', { a: 1 }), /objects are not S7 values/);
+  await assert.rejects(write(S, { x: [21], y: 8 }), /S\.x: needs one value/);
+  await assert.rejects(write(DB, { Str: 'x', Arr: [[1, 2], 3, 4, 5] }), /Arr: needs one value/);
+  await assert.rejects(write(DB, { Str: 'x', LT: '1e30' }), /LT: .*out of range/);
+  assert.equal(await read(`${DB}.Str`), 'a,b');
+  let big = { x: 1 };
+  for (let i = 0; i < 30; i++) big = { a: big, b: big };
+  await assert.rejects(write(S, big), /more than 1000000 elements/);
   const loop = {};
   loop.x = loop;
   await assert.rejects(write(S, loop), /too many levels/);
   assert.deepEqual(await read(S), { x: 4, y: 1.5 });
+  // only own members, not those of the prototype
+  await write(S, Object.assign(Object.create({ y: 99 }), { x: 5 }));
+  assert.deepEqual(await read(S), { x: 5, y: 1.5 });
+});
+
+// No watch here: its reads would find the lost connection first and hide the case.
+test('S7CommPlus: addresses of an old session after a download', async () => {
+  const addr = fakes.startFakeS7Plus(false, true);
+  const [host, port] = addr.split(':');
+  await load({ protocol: 's7plus', host, port }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'r', type: 's7rs-read', tags: '' },
+  ]);
+  const [S, BIT] = ['"Data_block_1".S', '"Std_DB".Bit'];
+  await ask('w', { payload: { [S]: { x: 5, y: 1.5 } } });
+
+  // the members get other LIDs and the connection is lost: the search of the new
+  // symbol makes a new session, and the known structure must not use the old LIDs
+  fakes.fakeS7PlusDownload(addr);
+  fakes.fakeS7PlusDropConnections(addr);
+  await ask('w', { payload: { [S]: { x: 6, y: 2.5 }, [BIT]: true } });
+  assert.deepEqual((await ask('r', { tags: [S, BIT] })).payload, { [S]: { x: 6, y: 2.5 }, [BIT]: true });
 });
 
 test('S7CommPlus: watch with a PLC subscription (FW V4 fake)', async () => {

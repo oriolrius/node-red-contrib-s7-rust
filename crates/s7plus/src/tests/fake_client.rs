@@ -141,7 +141,7 @@ fn browse_and_symbolic_fake() {
     let bit = by_name["\"Std_DB\".Bit"];
     assert!(bit.non_opt_offset == 2 && bit.non_opt_bit == 3, "Std_DB.Bit {bit:?}");
     assert_eq!(by_name["\"Data_block_1\".Str"].max_len, 10);
-    assert_eq!(vars.len(), 5 + 5 + 6 + 2 + 4 + 1 + 22 + 10 + 1 + 2 + 2 + 1 + 2, "variables"); // + BFlag + Stamps
+    assert_eq!(vars.len(), 5 + 5 + 6 + 2 + 4 + 1 + 22 + 10 + 1 + 2 + 2 + 1 + 2 + 1, "variables"); // + BFlag + Stamps + __proto__
 
     // symbolic write + read of every type
     let vals: &[(&str, &str)] = &[
@@ -787,6 +787,43 @@ fn resolve_groups_fake() {
     assert!(c.resolve_tag("\"Data_block_1\"").is_err());
 }
 
+/// Type information that does not agree with itself or is too large gives an
+/// error, not addresses outside the array.
+#[test]
+fn hostile_groups_fake() {
+    let f = FakePlc::start().unwrap();
+    let c = dial(&f, Options::default());
+    let edit = |name: &str, set: &dyn Fn(&mut crate::typeinfo::Vartype)| {
+        let mut g = f.lock();
+        let ti = g.model.types.get_mut(&TI_DB1).unwrap();
+        let i = ti.varnames.iter().position(|n| n == name).unwrap();
+        set(&mut ti.vartypes.as_mut().unwrap().elems[i]);
+        drop(g);
+        c.clear_type_cache();
+        c.resolve_symbol(&format!("\"Data_block_1\".{name}")).map_err(|e| e.to_string())
+    };
+    for (count, dims) in [(5, [2, 2, 0, 0, 0, 0]), (6, [3, 0, 2, 0, 0, 0]), (4, [1 << 31, 1 << 31, 1 << 31, 2, 0, 0])] {
+        let r = edit("Mat", &|e| (e.offset.count, e.offset.m_count) = (count, dims));
+        assert!(r.as_ref().is_err_and(|e| e.contains("do not agree")), "{dims:?}: {r:?}");
+    }
+    // 10000 structures, each with 10000 empty structures
+    {
+        let mut g = f.lock();
+        let mut empty = g.model.types[&TI_UDT].clone();
+        empty.rid = TI_UDT + 1;
+        empty.varnames.clear();
+        empty.vartypes.as_mut().unwrap().elems.clear();
+        g.model.types.insert(TI_UDT + 1, empty);
+        let sa = g.model.types[&TI_DB1].vartypes.as_ref().unwrap().elems[8];
+        let udt = g.model.types.get_mut(&TI_UDT).unwrap();
+        let e = &mut udt.vartypes.as_mut().unwrap().elems[0];
+        (e.softdatatype, e.offset) = (sa.softdatatype, sa.offset);
+        (e.offset.count, e.offset.relation_id) = (10_000, TI_UDT + 1);
+    }
+    let r = edit("SA", &|e| e.offset.count = 10_000);
+    assert!(r.as_ref().is_err_and(|e| e.contains("more than")), "{r:?}");
+}
+
 /// The two lengths of a String member of a structure come in the other order.
 #[test]
 fn string_max_length() {
@@ -802,6 +839,11 @@ fn encode_items() {
     let v = encode_plc_items(&t, &[",", "a"]).unwrap();
     assert_eq!(decode_plc(&t, &v).unwrap(), PlcValue::Array(vec![PlcValue::String(",".into()), PlcValue::String("a".into())]));
     assert!(encode_plc_items(&t, &["a"]).is_err());
+    for bad in ["1e30", "-1e30", "9223372036854775807", "nan", "inf", "9223372036854.8"] {
+        assert!(encode_plc(&Tag::of_type(SDT_LTIME), bad).is_err(), "{bad}");
+    }
+    assert!(encode_plc(&Tag::of_type(SDT_REAL), "1e39").is_err());
+    assert!(encode_plc(&Tag::of_type(SDT_REAL), "inf").is_ok());
     let t = Tag::of_type(SDT_LTIME);
     let v = encode_plc(&t, "1500.25").unwrap();
     assert_eq!(decode_plc(&t, &v).unwrap(), PlcValue::Duration(1_500_250_000));

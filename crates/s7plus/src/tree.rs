@@ -12,6 +12,9 @@ use crate::typeinfo::Vartype;
 /// The most variables (request items) one symbol can stand for.
 pub const MAX_GROUP: usize = 10_000;
 
+/// The most nodes of a [`Shape`]: also counts structures without members.
+const MAX_NODES: usize = 100_000;
+
 const MAX_DEPTH: usize = 32;
 
 /// How the variables of a [`Group`] nest. A leaf is an index in `Group::tags`.
@@ -36,6 +39,32 @@ pub struct Group {
 pub enum Symbol {
     Tag(Tag),
     Group(Group),
+}
+
+/// What the expansion of one symbol gives and how much it did.
+#[derive(Default)]
+struct Expansion {
+    tags: Vec<Tag>,
+    nodes: usize,
+}
+
+impl Expansion {
+    fn node(&mut self, name: &str) -> Result<()> {
+        self.nodes += 1;
+        if self.nodes > MAX_NODES {
+            return Err(too_big(name));
+        }
+        Ok(())
+    }
+
+    fn leaf(&mut self, t: Tag) -> Result<Shape> {
+        self.node(&t.name)?;
+        if self.tags.len() >= MAX_GROUP {
+            return Err(too_big(&t.name));
+        }
+        self.tags.push(t);
+        Ok(Shape::Leaf(self.tags.len() - 1))
+    }
 }
 
 /// Types with an own array as wire value: the PLC does not give an array of
@@ -79,19 +108,20 @@ fn nest(flat: Vec<Shape>, counts: &[usize]) -> Shape {
 impl Client {
     /// The members of the type `tirid` (a structure or a DB) at `addr`.
     pub(crate) fn group_struct(&self, tirid: u32, name: &str, addr: &ItemAddress) -> Result<Group> {
-        let mut tags = Vec::new();
-        let shape = self.members(tirid, name, addr, 0, &mut tags)?;
-        Ok(Group { name: name.to_string(), tags, shape })
+        let mut x = Expansion::default();
+        let shape = self.members(tirid, name, addr, 0, &mut x)?;
+        Ok(Group { name: name.to_string(), tags: x.tags, shape })
     }
 
     /// Every element of the array `e` at `addr`.
     pub(crate) fn group_array(&self, e: &Vartype, name: &str, addr: &ItemAddress) -> Result<Group> {
-        let mut tags = Vec::new();
-        let shape = self.elements(e, name, addr, 0, &mut tags)?;
-        Ok(Group { name: name.to_string(), tags, shape })
+        let mut x = Expansion::default();
+        let shape = self.elements(e, name, addr, 0, &mut x)?;
+        Ok(Group { name: name.to_string(), tags: x.tags, shape })
     }
 
-    fn members(&self, tirid: u32, name: &str, addr: &ItemAddress, depth: usize, tags: &mut Vec<Tag>) -> Result<Shape> {
+    fn members(&self, tirid: u32, name: &str, addr: &ItemAddress, depth: usize, x: &mut Expansion) -> Result<Shape> {
+        x.node(name)?;
         if depth > MAX_DEPTH {
             return Err(Error::proto(format!("{name}: too many levels")));
         }
@@ -103,21 +133,30 @@ impl Client {
             let a = addr.child(e.lid);
             let o = &e.offset;
             let s = if (o.is_1dim() || o.is_mdim()) && array_is_group(e) {
-                self.elements(e, &full, &a, depth, tags)?
+                self.elements(e, &full, &a, depth, x)?
             } else if o.has_relation() && e.softdatatype != SDT_DTL {
-                self.members(o.relation_id, &full, &a, depth + 1, tags)?
+                self.members(o.relation_id, &full, &a, depth + 1, x)?
             } else {
-                push_leaf(leaf_tag(e, &full, a, o.is_1dim()), tags)?
+                x.leaf(leaf_tag(e, &full, a, o.is_1dim()))?
             };
             out.push((member, s));
         }
         Ok(Shape::Struct(out))
     }
 
-    fn elements(&self, e: &Vartype, name: &str, addr: &ItemAddress, depth: usize, tags: &mut Vec<Tag>) -> Result<Shape> {
+    fn elements(&self, e: &Vartype, name: &str, addr: &ItemAddress, depth: usize, x: &mut Expansion) -> Result<Shape> {
+        x.node(name)?;
         let o = &e.offset;
         if o.count as usize > MAX_GROUP {
             return Err(too_big(name));
+        }
+        // written order: the last dimension is the fastest
+        let counts: Vec<usize> = if o.is_mdim() { (0..o.dims()).rev().map(|d| o.m_count[d] as usize).collect() } else { Vec::new() };
+        if o.is_mdim() {
+            let product = counts.iter().try_fold(1usize, |p, c| p.checked_mul(*c));
+            if counts.contains(&0) || product != Some(o.count as usize) {
+                return Err(Error::proto(format!("{name}: the dimensions {counts:?} do not agree with {} elements", o.count)));
+            }
         }
         let (names, ids) = array_indexes(o, e.softdatatype);
         let mut flat = Vec::with_capacity(names.len());
@@ -126,24 +165,15 @@ impl Client {
             let a = addr.child(id);
             flat.push(if o.has_relation() && e.softdatatype != SDT_DTL {
                 // the extra 1 is between the index and the member LID
-                self.members(o.relation_id, &full, &a.child(1), depth + 1, tags)?
+                self.members(o.relation_id, &full, &a.child(1), depth + 1, x)?
             } else {
-                push_leaf(leaf_tag(e, &full, a, false), tags)?
+                x.leaf(leaf_tag(e, &full, a, false))?
             });
         }
-        let counts: Vec<usize> = if o.is_mdim() { (0..o.dims()).rev().map(|d| o.m_count[d] as usize).collect() } else { Vec::new() };
         Ok(nest(flat, &counts))
     }
 }
 
 fn too_big(name: &str) -> Error {
     Error::proto(format!("{name}: more than {MAX_GROUP} variables, use its members"))
-}
-
-fn push_leaf(t: Tag, tags: &mut Vec<Tag>) -> Result<Shape> {
-    if tags.len() >= MAX_GROUP {
-        return Err(too_big(&t.name));
-    }
-    tags.push(t);
-    Ok(Shape::Leaf(tags.len() - 1))
 }

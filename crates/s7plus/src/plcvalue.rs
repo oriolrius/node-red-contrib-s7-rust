@@ -459,13 +459,16 @@ fn parse_dur(s: &str) -> Result<i64> {
     let up = up.strip_prefix("T#").unwrap_or(&up);
     let up = up.strip_prefix("LT#").unwrap_or(up);
     if let Ok(n) = up.parse::<i64>() {
-        return Ok(n.saturating_mul(MILLISECOND));
+        return n.checked_mul(MILLISECOND).ok_or_else(|| Error::proto(format!("duration out of range: {s:?}")));
     }
     // milliseconds with a fraction: the form of a read LTIME or LTOD
     if let Ok(ms) = up.parse::<f64>() {
-        if ms.is_finite() {
-            return Ok((ms * MILLISECOND as f64).round() as i64);
+        let ns = (ms * MILLISECOND as f64).round();
+        // 2^63 is the first value that is too large
+        if ns.is_nan() || ns.abs() >= i64::MAX as f64 {
+            return Err(Error::proto(format!("duration out of range: {s:?}")));
         }
+        return Ok(ns as i64);
     }
     let low = up.replace('_', "").to_lowercase();
     textfmt::parse_duration(&low).ok_or_else(|| Error::proto(format!("invalid duration {s:?}")))
@@ -527,7 +530,13 @@ pub fn encode_plc(t: &Tag, s: &str) -> Result<Value> {
         SDT_LWORD => Value::new(T_LWORD, V::U64(pu(64)?)),
         SDT_ULINT => Value::ulint(pu(64)?),
         SDT_LINT => Value::lint(pi(64)?),
-        SDT_REAL => Value::real(s.parse::<f32>().map_err(|_| syn("float"))?),
+        SDT_REAL => {
+            let f = s.parse::<f32>().map_err(|_| syn("float"))?;
+            if f.is_infinite() && s.parse::<f64>().is_ok_and(|d| d.is_finite()) {
+                return Err(syn("float (out of range)"));
+            }
+            Value::real(f)
+        }
         SDT_LREAL => Value::lreal(s.parse::<f64>().map_err(|_| syn("float"))?),
         SDT_CHAR => {
             let r: Vec<char> = s.chars().collect();

@@ -28,6 +28,11 @@ All notable changes to this project are documented here. The format follows
 - S7CommPlus symbols: a whole array of `STRING`, `WSTRING` or `DTL` can be read and written, a
   `CHAR` array can have a comma, and an `LTIME` or `LTOD` can have a fraction of a millisecond.
 
+- S7CommPlus: when the connection is lost while the node looks for the symbols of a request, the
+  request uses the addresses of the new session. Before, a symbol that was already known could keep
+  its old address, and after a download this address can be another variable.
+- S7CommPlus symbols: a `TIME`, `LTIME` or `LTOD` outside the 64-bit range and a number too large for a
+  `REAL` give an error. Before, the maximum duration or infinity was written.
 - `s7 alarms` with an S7-400 (S7comm): the messages of `ALARM` (SFB 33) arrive. Before, only the
   alarm list showed them, because this block uses its own message type.
 

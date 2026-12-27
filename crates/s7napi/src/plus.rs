@@ -8,6 +8,7 @@
 //! - a symbol with members (a whole DB, a structure, an array of structures or
 //!   with more dimensions) → all its variables, as nested objects and arrays.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -57,6 +58,9 @@ pub struct PlusDev {
     log: Option<LogFn>,
     last_try: Mutex<Option<Instant>>,
     reconnects: AtomicU64,
+    /// Number of the session (each connect gives a new one). The addresses of
+    /// resolved symbols are valid in one session only.
+    session: AtomicU64,
     /// Set by `cancel` (the connection closes): no new sessions.
     cancelled: AtomicBool,
     stats: Stats,
@@ -208,6 +212,7 @@ impl PlusDev {
             log,
             last_try: Mutex::new(None),
             reconnects: AtomicU64::new(0),
+            session: AtomicU64::new(0),
             cancelled: AtomicBool::new(false),
             stats: Stats::new(),
             push: Mutex::new(HashMap::new()),
@@ -260,9 +265,9 @@ impl PlusDev {
                 let i = c.info();
                 let detail = format!("S7CommPlus V{}{} {}", i.protocol_ver, if i.tls { " TLS" } else { "" }, i.paom().trim());
                 let c = Arc::new(c);
+                self.forget_tags();
+                self.session.fetch_add(1, Ordering::SeqCst);
                 *self.client.lock().unwrap() = Some(c.clone());
-                self.tags.lock().unwrap().clear(); // LIDs may change after a download
-                self.missing.lock().unwrap().clear();
                 self.set_state("connected", detail);
                 Ok(c)
             }
@@ -273,10 +278,49 @@ impl PlusDev {
         }
     }
 
+    /// LIDs can change after a download: resolved symbols end with the session.
+    fn forget_tags(&self) {
+        self.tags.lock().unwrap().clear();
+        self.missing.lock().unwrap().clear();
+    }
+
+    /// `f` for `run`, only while the session is still `session`, that is, the
+    /// one in which the addresses of the request were resolved. Otherwise it
+    /// sets `stale` and sends nothing.
+    fn same_session<'a, T>(
+        &'a self,
+        session: u64,
+        stale: &'a Cell<bool>,
+        f: impl Fn(&Client) -> Result<T, PErr> + 'a,
+    ) -> impl FnMut(&Client) -> Result<T, PErr> + 'a {
+        move |c| {
+            if self.session.load(Ordering::SeqCst) != session {
+                stale.set(true);
+                return Err(PErr::Proto("the connection was lost, the request was not sent".into()));
+            }
+            f(c)
+        }
+    }
+
+    /// Runs `f(session, stale)` again when the session changed before it sent
+    /// something (`stale`).
+    fn retry_stale<T>(&self, f: impl Fn(u64, &Cell<bool>) -> T) -> T {
+        let mut n = 0;
+        loop {
+            let stale = Cell::new(false);
+            let r = f(self.session.load(Ordering::SeqCst), &stale);
+            n += 1;
+            if !stale.get() || n > self.cfg.attempts.max(1) || self.cancelled.load(Ordering::SeqCst) {
+                return r;
+            }
+        }
+    }
+
     fn drop_client(&self, e: &PErr) {
         if let Some(c) = self.client.lock().unwrap().take() {
             let _ = c.close();
         }
+        self.forget_tags();
         self.reconnects.fetch_add(1, Ordering::Relaxed);
         emit_log(&self.log, &self.id, "warn", format!("connection lost: {e}"));
         self.set_state("faulted", e.to_string());
@@ -523,10 +567,19 @@ fn flatten<'a>(s: &Shape, v: &'a Val, name: &str, out: &mut Vec<(usize, &'a Val)
     Ok(())
 }
 
+/// A list where one value goes: its text form ("1,2") can be a valid value.
+fn no_list(v: &Val) -> Result<(), String> {
+    if matches!(v, Val::List(_)) {
+        return Err("needs one value, not an array".into());
+    }
+    Ok(())
+}
+
 /// A JS value -> the wire value of a symbolic tag.
 fn encode_sym(t: &s7plus::Tag, v: &Val) -> Result<PValue, String> {
     match v {
         Val::List(l) if t.array => {
+            l.iter().try_for_each(no_list)?;
             let texts = l.iter().map(|x| x.to_text()).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
             s7plus::encode_plc_items(t, &texts.iter().map(|x| x.as_str()).collect::<Vec<_>>())
         }
@@ -547,7 +600,8 @@ fn encode_group(g: &Group, v: &Val, name: &str) -> Result<Vec<(s7plus::Tag, PVal
         .into_iter()
         .map(|(i, x)| {
             let t = &g.tags[i];
-            encode_sym(t, x).map(|w| (t.clone(), w)).map_err(|e| format!("{}: {e} (nothing written to {name})", t.name))
+            let one = if t.array { Ok(()) } else { no_list(x) };
+            one.and_then(|()| encode_sym(t, x)).map(|w| (t.clone(), w)).map_err(|e| format!("{}: {e} (nothing written to {name})", t.name))
         })
         .collect()
 }
@@ -587,6 +641,10 @@ fn decode_out(name: &str, pt: &PTag, v: &PValue) -> (Out, Option<PTag>) {
 }
 
 impl PlusDev {
+    fn is_current(&self, c: &Arc<Client>) -> bool {
+        self.client.lock().unwrap().as_ref().is_some_and(|x| Arc::ptr_eq(x, c))
+    }
+
     /// Creates the PLC subscription of `sub` on the current session.
     fn push_create(&self, c: &Arc<Client>, tags: &[String], cycle_ms: u32) -> Result<PushSub, PErr> {
         let mut addrs = Vec::new();
@@ -606,6 +664,9 @@ impl PlusDev {
                 Err(e) => pending.push((i, Out::bad(e))),
             }
         }
+        if !self.is_current(c) {
+            return Err(PErr::Timeout); // the caller waits for the new session
+        }
         if addrs.is_empty() {
             return Err(PErr::Proto("no tag to subscribe".into()));
         }
@@ -614,8 +675,8 @@ impl PlusDev {
     }
 }
 
-impl Device for PlusDev {
-    fn read(&self, tags: &[String]) -> (Vec<Out>, Option<String>) {
+impl PlusDev {
+    fn read_in(&self, tags: &[String], session: u64, stale: &Cell<bool>) -> (Vec<Out>, Option<String>) {
         let mut out: Vec<Out> = tags.iter().map(|_| Out::default()).collect();
         // absolute and symbolic tags go in the same GetMultiVariables request(s)
         let mut addrs = Vec::new();
@@ -633,15 +694,16 @@ impl Device for PlusDev {
         if kinds.is_empty() {
             return (out, None);
         }
-        let (vals, errs) = match self.run(|c| if addrs.is_empty() { Ok(Default::default()) } else { c.read(&addrs) }) {
-            Ok(r) => r,
-            Err(e) => {
-                for (i, ..) in &kinds {
-                    out[*i] = Out::bad(e.to_string());
+        let (vals, errs) =
+            match self.run(self.same_session(session, stale, |c| if addrs.is_empty() { Ok(Default::default()) } else { c.read(&addrs) })) {
+                Ok(r) => r,
+                Err(e) => {
+                    for (i, ..) in &kinds {
+                        out[*i] = Out::bad(e.to_string());
+                    }
+                    return (out, Some(e.to_string()));
                 }
-                return (out, Some(e.to_string()));
-            }
-        };
+            };
         let mut learned = Vec::new();
         let errs: Vec<Option<PErr>> = errs.into_iter().map(|e| (e != 0).then_some(PErr::Item(e))).collect();
         for (i, pt, range) in &kinds {
@@ -659,7 +721,7 @@ impl Device for PlusDev {
         (out, None)
     }
 
-    fn write(&self, items: &[(String, Val)]) -> Result<Vec<Option<String>>, String> {
+    fn write_in(&self, items: &[(String, Val)], session: u64, stale: &Cell<bool>) -> Result<Vec<Option<String>>, String> {
         let mut out: Vec<Option<String>> = vec![None; items.len()];
         let (mut abs, mut abs_d, mut abs_i) = (Vec::new(), Vec::new(), Vec::new());
         let (mut sym, mut sym_v, mut sym_i) = (Vec::new(), Vec::new(), Vec::new());
@@ -695,7 +757,7 @@ impl Device for PlusDev {
             }
         }
         if !abs.is_empty() {
-            let errs = self.run_once(|c| c.write_items(&abs, &abs_d))?;
+            let errs = self.run_once(self.same_session(session, stale, |c| c.write_items(&abs, &abs_d)))?;
             for (k, e) in errs.into_iter().enumerate() {
                 if let Some(e) = e {
                     out[abs_i[k]] = Some(format!("{}: {e}", items[abs_i[k]].0));
@@ -703,7 +765,11 @@ impl Device for PlusDev {
             }
         }
         if !sym.is_empty() {
-            let errs = self.run_once(|c| c.write_tag_values(&sym, &sym_v))?;
+            let errs = self.run_once(self.same_session(session, stale, |c| c.write_tag_values(&sym, &sym_v)));
+            if !abs.is_empty() {
+                stale.set(false); // the absolute tags are written: do not send them again
+            }
+            let errs = errs?;
             for (k, e) in errs.into_iter().enumerate() {
                 if let Some(e) = e {
                     let (name, member) = (&items[sym_i[k]].0, &sym[k].name);
@@ -718,6 +784,16 @@ impl Device for PlusDev {
             }
         }
         Ok(out)
+    }
+}
+
+impl Device for PlusDev {
+    fn read(&self, tags: &[String]) -> (Vec<Out>, Option<String>) {
+        self.retry_stale(|session, stale| self.read_in(tags, session, stale))
+    }
+
+    fn write(&self, items: &[(String, Val)]) -> Result<Vec<Option<String>>, String> {
+        self.retry_stale(|session, stale| self.write_in(items, session, stale))
     }
 
     fn check_tag(&self, tag: &str) -> Option<String> {
@@ -974,7 +1050,9 @@ impl Device for PlusDev {
                 }
                 Err(e) if transport(&e) => {
                     drop(map);
-                    self.drop_client(&e);
+                    if self.is_current(&c) {
+                        self.drop_client(&e);
+                    }
                     return Ok(Push::Down);
                 }
                 Err(e) => {
