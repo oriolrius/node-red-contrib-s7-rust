@@ -23,9 +23,10 @@
     <li>Siemens: <code>DB1.DBW2:int</code>, <code>MD12:real</code>, <code>M0.1</code>,
       <code>MW120[4]</code>, <code>DB1.DBB10:string[20]</code></li>
     <li>nodes7: <code>DB1,REAL4</code>, <code>MI14</code></li>
-    <li>S7CommPlus only, symbols: <code>"DB_Opt".st.x</code>, <code>Test_Int</code>, or any
-      name with the <code>sym:</code> prefix</li>
-    <li>S7CommPlus only, structures: <code>"DB_Opt"</code> (the whole DB), <code>"DB_Opt".st</code>
+    <li>Names: <code>"DB_Opt".st.x</code>, <code>Test_Int</code>, or any name with the
+      <code>sym:</code> prefix. S7CommPlus takes them from the PLC, S7comm from "Tag names" of the
+      endpoint.</li>
+    <li>Structures: <code>"DB_Opt"</code> (the whole DB), <code>"DB_Opt".st</code>
       or an array of structures give an object or an array of objects. A large one needs more than
       one request: the values can come from different PLC cycles.</li>
   </ul>

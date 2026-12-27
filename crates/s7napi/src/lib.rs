@@ -31,7 +31,40 @@ type Deferred<T> = JsDeferred<T, Box<dyn FnOnce(Env) -> napi::Result<T> + Send>>
 type StrArgs = (String, String, String);
 /// fn(a, b, c): no error argument, weak (does not keep Node alive), unbounded queue.
 type StrFn = ThreadsafeFunction<StrArgs, Unknown<'static>, FnArgs<StrArgs>, Status, false, true, 0>;
-pub(crate) type StatusFn = Arc<StrFn>;
+pub(crate) type StatusFn = Arc<StatusGate>;
+
+/// The states of one connection for JavaScript. A redeploy opens the same id
+/// again at once: after `close`, a late state of the old connection (its thread
+/// stops later) does not go out, or the new one would look disconnected.
+pub(crate) struct StatusGate {
+    f: Arc<StrFn>,
+    id: String,
+    open: Mutex<bool>,
+}
+
+impl StatusGate {
+    fn new(f: Arc<StrFn>, id: String) -> StatusFn {
+        Arc::new(StatusGate { f, id, open: Mutex::new(true) })
+    }
+
+    pub(crate) fn send(&self, state: &str, detail: &str) {
+        let open = self.open.lock().unwrap();
+        if *open {
+            self.call(state, detail);
+        }
+    }
+
+    fn close(&self) {
+        let mut open = self.open.lock().unwrap();
+        if std::mem::replace(&mut *open, false) {
+            self.call("disconnected", "closed");
+        }
+    }
+
+    fn call(&self, state: &str, detail: &str) {
+        self.f.call((self.id.clone(), state.into(), detail.into()), ThreadsafeFunctionCallMode::NonBlocking);
+    }
+}
 pub(crate) type LogFn = Arc<StrFn>;
 /// fn(event): weak, and a bounded queue: a slow JS side blocks the subscription
 /// thread (back-pressure) instead of growing memory.
@@ -143,6 +176,7 @@ struct ConnHandle {
     tx: Sender<Msg>,
     /// To stop its connection attempts at once on close.
     dev: Arc<dyn Device>,
+    status: StatusFn,
 }
 
 struct SubHandle {
@@ -154,7 +188,7 @@ struct SubHandle {
 pub struct S7Native {
     conns: Mutex<HashMap<String, ConnHandle>>,
     subs: Mutex<HashMap<String, SubHandle>>,
-    on_status: StatusFn,
+    on_status: Arc<StrFn>,
     on_data: DataFn,
     on_log: Option<LogFn>,
 }
@@ -280,14 +314,13 @@ impl S7Native {
         }
         let every = Duration::from_millis(p.reconnect_ms.filter(|x| *x > 0).unwrap_or(5000) as u64);
         let id = p.conn.clone();
-        let (dev, res): (Arc<dyn Device>, OpenResult) = device::open(p, self.on_status.clone(), self.on_log.clone()).map_err(napi_err)?;
+        let status = StatusGate::new(self.on_status.clone(), id.clone());
+        let (dev, res): (Arc<dyn Device>, OpenResult) = device::open(p, status.clone(), self.on_log.clone()).map_err(napi_err)?;
         self.close(id.clone()); // a redeploy reopens the same id
         let (tx, rx) = mpsc::channel();
-        let status = self.on_status.clone();
-        let id2 = id.clone();
-        let dev2 = dev.clone();
-        std::thread::Builder::new().name(format!("s7-{id}")).spawn(move || worker(id2, dev2, rx, status, every)).map_err(napi_err)?;
-        self.conns.lock().unwrap().insert(id, ConnHandle { tx, dev });
+        let (dev2, status2) = (dev.clone(), status.clone());
+        std::thread::Builder::new().name(format!("s7-{id}")).spawn(move || worker(dev2, rx, status2, every)).map_err(napi_err)?;
+        self.conns.lock().unwrap().insert(id, ConnHandle { tx, dev, status });
         Ok(res)
     }
 
@@ -301,6 +334,7 @@ impl S7Native {
             // a reconnect in progress on the connection thread stops now, not
             // after its last attempt
             h.dev.cancel();
+            h.status.close();
             let _ = h.tx.send(Msg::Stop);
         }
     }
@@ -509,6 +543,23 @@ impl S7Native {
     }
 }
 
+/// isAddress(tag): an S7comm address in Siemens or nodes7 notation?
+#[napi]
+pub fn is_address(tag: String) -> bool {
+    s7::parse_tag(&tag).is_ok()
+}
+
+/// checkValues(tags, values) -> [error or ""]: can these S7comm addresses take
+/// these values? It sends nothing. A write of a structure asks this first.
+#[napi]
+pub fn check_values(tags: Vec<String>, values: Vec<Unknown<'_>>) -> Vec<String> {
+    let check = |t: &String, v: &Unknown<'_>| {
+        let v = js_to_val(v).map_err(|e| format!("{t}: {e}"))?;
+        s7::parse_tag(t).and_then(|t| t.value_from(&v)).map(drop).map_err(|e| e.to_string())
+    };
+    tags.iter().zip(&values).map(|(t, v)| check(t, v).err().unwrap_or_default()).collect()
+}
+
 /// Columnar result: vals[i] (null when bad) and errs = [[i, message], ...].
 fn columns<'e, 'a>(env: &'e Env, outs: impl ExactSizeIterator<Item = &'a Out>) -> napi::Result<(Array<'e>, Array<'e>)> {
     let mut vals = env.create_array(outs.len() as u32)?;
@@ -646,8 +697,8 @@ fn js_to_val_at(v: &Unknown<'_>, depth: usize, left: &mut usize) -> Result<Val, 
     }
 }
 
-fn worker(id: String, dev: Arc<dyn Device>, rx: Receiver<Msg>, status: StatusFn, every: Duration) {
-    status.call((id.clone(), "connecting".into(), String::new()), ThreadsafeFunctionCallMode::NonBlocking);
+fn worker(dev: Arc<dyn Device>, rx: Receiver<Msg>, status: StatusFn, every: Duration) {
+    status.send("connecting", "");
     dev.tick(every, true);
     loop {
         match rx.recv_timeout(Duration::from_millis(250)) {
@@ -658,7 +709,7 @@ fn worker(id: String, dev: Arc<dyn Device>, rx: Receiver<Msg>, status: StatusFn,
         dev.tick(every, false);
     }
     dev.shutdown();
-    status.call((id, "disconnected".into(), "closed".into()), ThreadsafeFunctionCallMode::NonBlocking);
+    status.close();
 }
 
 /// Generation counter of the subscriptions: a re-subscribe with the same id

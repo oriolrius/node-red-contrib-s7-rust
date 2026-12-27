@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- S7comm: tag names. The new field "Tag names" of the endpoint takes `name = address` lines, the symbol
+  table of STEP 7 (`.sdf`, `.asc`, `.seq`), rows of a PLC tag table of TIA Portal, and sources of DBs and
+  types of both. `s7 read`, `s7 write` and `s7 watch` then take `Speed`, `"Motors".pump[2].speed`, a
+  structure or a whole DB, as with S7CommPlus. `s7 info` → `names` lists them. The addresses are
+  checked with an S7-1500 (PLCSIM Advanced) and a CPU 319 (S7-PLCSIM V5.4).
 - S7CommPlus: `s7 read`, `s7 watch` and `s7 write` with a structure (`"DB".st`), a whole DB
   (`"DB"`), an array of structures and an array with more dimensions. The value is an object (or
   nested arrays). A write can have only some members of a structure. Before, these symbols gave the
@@ -62,6 +67,10 @@ All notable changes to this project are documented here. The format follows
 - S7CommPlus symbols: an `LTIME` or `LTOD` with a fraction of a millisecond has all its digits. When a
   JavaScript number cannot hold them (more than about 100 days with ns), the value is a string, as
   for a large `LINT`. Before, the last digits could change.
+- After a deploy that opens an endpoint again, the nodes could show "disconnected" while the connection
+  was good: the last state of the old connection came after the first states of the new one.
+- S7CommPlus symbols: a write of an `S5TIME` uses the finest time base that holds the value. Before, a
+  value that is not a multiple of its time base lost more: 12.34 s was written as 10 s, now as 12.3 s.
 - S7CommPlus symbols: a `TIME`, `LTIME` or `LTOD` outside the 64-bit range and a number too large for a
   `REAL` or `LREAL` give an error. Before, the maximum duration or infinity was written.
 - `s7 alarms` with an S7-400 (S7comm): the messages of `ALARM` (SFB 33) arrive. Before, only the

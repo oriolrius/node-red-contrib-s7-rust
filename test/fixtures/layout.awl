@@ -1,0 +1,45 @@
+TYPE UDT 200
+TITLE =type 'of' the test
+VERSION : 0.1
+  STRUCT
+   u1 : BOOL ;	//first
+   u2 : ARRAY  [1 .. 3 ] OF BYTE ;
+   u3 : BOOL  := TRUE;
+  END_STRUCT ;
+END_TYPE
+
+DATA_BLOCK DB 200
+TITLE =names; "layout"
+AUTHOR : s7rs
+FAMILY : test
+NAME : layout
+VERSION : 0.1
+
+  STRUCT
+   x0 : BOOL ;
+   m1 : BYTE  := B#16#1;
+   flags2 : ARRAY  [0 .. 1, 0 .. 2 ] OF BOOL  := FALSE, FALSE, FALSE, TRUE, FALSE, TRUE;
+   m2 : BYTE  := B#16#2;
+   flags3 : ARRAY  [0 .. 1, 0 .. 9 ] OF BOOL  := 19 (FALSE), TRUE;
+   m3 : BYTE  := B#16#3;
+   by3 : ARRAY  [0 .. 1, 1 .. 3 ] OF BYTE  := B#16#11, B#16#12, B#16#13, B#16#21, B#16#22, B#16#23;
+   m4 : BYTE  := B#16#4;
+   ch : ARRAY  [0 .. 2 ] OF CHAR  := 'a', 'b', ';';
+   m5 : BYTE  := B#16#5;
+   strs : ARRAY  [1 .. 2 ] OF STRING  [5 ] := 'one', 'two';
+   m6 : BYTE  := B#16#6;
+   ud : ARRAY  [1 .. 2 ] OF UDT 200;
+   m7 : BYTE  := B#16#7;
+   x1 : BOOL  := TRUE;
+   st : STRUCT 	
+    a : BYTE  := B#16#A;
+    r : REAL  := 1.500000e+000;
+   END_STRUCT ;
+   dt1 : DATE_AND_TIME  := DT#26-12-27-10:0:0.000;
+   s5 : S5TIME  := S5T#2M;
+   tod1 : TIME_OF_DAY  := TOD#1:0:0.000;
+   last : BOOL  := TRUE;
+  END_STRUCT ;
+BEGIN
+   x0 := FALSE;
+END_DATA_BLOCK

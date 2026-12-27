@@ -12,6 +12,7 @@ process.env.S7RS_NAPI = process.env.S7RS_NAPI || path.join(__dirname, '.bin', 's
 
 const helper = require('node-red-node-test-helper');
 const { loadAddon, stopAll } = require('../lib/napi-bridge');
+const { TagNames } = require('../lib/names');
 
 // S7RS_NODE_RED=node-red-4 runs the tests on Node-RED 4 (locked alias in devDependencies).
 const RED_MODULE = process.env.S7RS_NODE_RED || 'node-red';
@@ -169,6 +170,80 @@ test('S7comm: info actions and conditional watch rate', async () => {
   await ask('w', { payload: { 'MW50:int': 7 } });
   await until(() => watched.length > before, 500); // fast rate now
   assert.equal(watched.at(-1).payload, 7);
+});
+
+test('S7comm: tag names, structures and wrong names', async () => {
+  const [host, port] = fakes.startFakeS7(960).split(':');
+  const names = `Speed = MD4:real
+"Motors" = DB1
+Bad = nothing
+TYPE "Motor"
+STRUCT
+  run : Bool;
+  speed : Real;
+  name : String[5];
+  hist : Array[1..3] of Int;
+END_STRUCT;
+END_TYPE
+DATA_BLOCK "Motors"
+{ S7_Optimized_Access := 'FALSE' }
+STRUCT
+  count : Int;
+  m : Array[1..2] of "Motor";
+END_STRUCT;
+BEGIN
+END_DATA_BLOCK`;
+  const ep = await load({ host, port, cpu: '1500', names }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'r', type: 's7rs-read', tags: 'Speed\n"Motors".m[2]\nMW10:int' },
+    { id: 'r1', type: 's7rs-read', tags: '' },
+    { id: 'i', type: 's7rs-info', action: 'names' },
+    { id: 'wa', type: 's7rs-watch', tags: '"Motors".m[1]\nSpeed', interval: 50, onChange: true, output: 'each', condTag: '"Motors".m[2].run', condInterval: 50 },
+  ]);
+  const warned = helper.log().args.flat();
+  assert.ok(warned.some((l) => l.id === 'ep' && /line 3/.test(l.msg)), 'the wrong line has a warning');
+  const watched = collect('wa');
+  const m = { run: true, speed: 2.5, name: 'pump', hist: [1, 2, 3] };
+  await ask('w', { payload: { Speed: 1.5, '"Motors".m[2]': m, 'MW10:int': 7 } });
+  assert.deepEqual((await ask('r', {})).payload, { Speed: 1.5, '"Motors".m[2]': m, 'MW10:int': 7 });
+  // the same variables by address
+  assert.deepEqual((await ask('r1', { tags: ['DB1.DBX22.0', 'DB1.DBD24:real', 'DB1.DBW36[3]:int'] })).payload, {
+    'DB1.DBX22.0': true,
+    'DB1.DBD24:real': 2.5,
+    'DB1.DBW36[3]:int': [1, 2, 3],
+  });
+  // some members only, and a wrong value: nothing of the structure is written
+  await ask('w', { payload: { '"Motors".m[2]': { speed: 3 } } });
+  await assert.rejects(ask('w', { payload: { '"Motors".m[2]': { speed: 9, name: 'too long' } } }), /m\[2\]\.name: .*longer.*nothing written/);
+  assert.deepEqual((await ask('r1', { topic: '"Motors".m[2]' })).payload, { ...m, speed: 3 });
+
+  // a wrong name is bad, the others are good
+  const mixed = await ask('r1', { tags: ['Speed', '"Motors".m[3]', 'Motors.nope'] });
+  assert.equal(mixed.payload.Speed, 1.5);
+  assert.match(mixed.s7.errors['"Motors".m[3]'], /not in 1\.\.2/);
+  assert.match(mixed.s7.errors['Motors.nope'], /no member "nope"/);
+
+  // watch: the whole structure when one member changes
+  await until(() => watched.length >= 2);
+  await sleep(150);
+  const before = watched.length;
+  await ask('w', { topic: '"Motors".m[1].hist', payload: [4, 5, 6] });
+  await until(() => watched.length > before);
+  await sleep(150);
+  assert.deepEqual(watched.slice(before).map((x) => [x.topic, x.payload]), [['"Motors".m[1]', { run: false, speed: 0, name: '', hist: [4, 5, 6] }]]);
+
+  // each wrong tag of a subscription is in the list, also when two have the same address
+  const bridge = ep.bridge;
+  await bridge.open({ conn: 'c2', host, port: Number(port), cpu: '1500', names: new TagNames('A = DB99999.DBW0\nB = XX\nC = MW2') });
+  const { invalid } = await bridge.subscribe({ conn: 'c2', sub: 's2', tags: ['A', 'a', 'C', 'ZZ9'], condTag: 'ZZ9', intervalMs: 1000 });
+  assert.deepEqual(invalid.map((x) => x.tag).sort(), ['A', 'ZZ9', 'a']);
+  await bridge.unsubscribe('s2');
+  await bridge.close('c2');
+
+  const list = (await ask('i', {})).payload;
+  assert.deepEqual(list[0], { name: 'Speed', address: 'MD4:real' });
+  assert.ok(list.some((x) => x.name === 'Motors.m[2].hist' && x.address === 'DB1.DBW36:int' && x.array === '1..3'), JSON.stringify(list));
+  assert.equal((await ep.bridge.call('ep', 'names')).length, list.length);
 });
 
 test('S7CommPlus: absolute and symbolic tags, info, watch', async () => {
@@ -503,6 +578,22 @@ test('S7comm: s7 alarms (S7-300 fake)', async () => {
 
 // review of #55: an alarm that comes while a second node reads the list, also when
 // the CPU restarts just after it: one message for each node, then the new list
+test('endpoint: a redeploy (same id) does not get the last state of the old connection', async () => {
+  const [host, port] = fakes.startFakeS7(240).split(':');
+  const ep = await load({ host, port }, []);
+  const states = [];
+  ep.bridge.on('status', (e) => e.conn === 'x' && states.push(e.state));
+  for (let i = 0; i < 20; i++) {
+    states.length = 0;
+    await ep.bridge.open({ conn: 'x', host, port: Number(port), protocol: 's7', cpu: '300' });
+    await until(() => states.includes('connected'));
+    await sleep(15);
+    assert.equal(states.at(-1), 'connected', states.join());
+  }
+  await ep.bridge.close('x');
+  await until(() => states.at(-1) === 'disconnected');
+});
+
 test('S7comm: s7 alarms keeps an alarm before a restart', async () => {
   for (const restart of [false, true]) {
     const addr = fakes.startFakeS7(240);

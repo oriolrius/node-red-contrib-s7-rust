@@ -333,15 +333,15 @@ pub fn s5time_to_duration(w: u16) -> i64 {
     val * base
 }
 
-/// Encodes a duration (ns) with the finest time base that fits.
+/// Encodes a duration (ns) with the finest time base that holds it: 10 ms to
+/// 2 h 46 min 30 s; the rest of a division is cut off (the same rule as crate s7).
 pub fn duration_to_s5time(d: i64) -> Result<u16> {
-    for (tb, base) in [10 * MILLISECOND, 100 * MILLISECOND, SECOND, 10 * SECOND].into_iter().enumerate() {
-        if d % base == 0 || tb == 3 {
+    if (0..=9990 * SECOND).contains(&d) {
+        for (tb, base) in [10 * MILLISECOND, 100 * MILLISECOND, SECOND, 10 * SECOND].into_iter().enumerate() {
             let n = d / base;
-            if !(0..=999).contains(&n) {
-                continue;
+            if n <= 999 {
+                return Ok(((tb as u16) << 12) | ((n / 100) as u16) << 8 | ((n / 10 % 10) as u16) << 4 | (n % 10) as u16);
             }
-            return Ok(((tb as u16) << 12) | ((n / 100) as u16) << 8 | ((n / 10 % 10) as u16) << 4 | (n % 10) as u16);
         }
     }
     Err(Error::proto(format!("S5TIME out of range: {}", textfmt::duration_string(d))))
@@ -732,5 +732,19 @@ impl Client {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod s5time_tests {
+    use super::*;
+
+    #[test]
+    fn finest_base() {
+        for (ms, w) in [(0, 0), (9, 0), (9990, 0x0999), (12_340, 0x1123), (123_456, 0x2123), (9_990_000, 0x3999)] {
+            assert_eq!(duration_to_s5time(ms * MILLISECOND).unwrap(), w, "{ms}");
+        }
+        assert!(duration_to_s5time(9_990_001 * MILLISECOND).is_err());
+        assert!(duration_to_s5time(-1).is_err());
     }
 }

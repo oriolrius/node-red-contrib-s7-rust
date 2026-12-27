@@ -299,8 +299,8 @@ impl S7Dev {
             None => s7::Log::discard(),
         };
         let (ep, info) = Endpoint::open(&p.conn, &cfg, &lg).map_err(|e| e.to_string())?;
-        ep.set_on_status(Some(Arc::new(move |id: &str, st: State, det: &str| {
-            status.call((id.to_string(), st.as_str().to_string(), det.to_string()), ThreadsafeFunctionCallMode::NonBlocking);
+        ep.set_on_status(Some(Arc::new(move |_id: &str, st: State, det: &str| {
+            status.send(st.as_str(), det);
         })));
         let res = OpenResult {
             protocol: "s7".into(),
