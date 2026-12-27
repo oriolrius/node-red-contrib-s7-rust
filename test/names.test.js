@@ -417,6 +417,7 @@ test('names: an attribute that is not closed or not readable is an error, not a 
     "{ (* S7_Optimized_Access := 'TRUE' }",
     "{ S7_Optimized_Access := 'TRUE'",
     "{ // S7_Optimized_Access := 'TRUE' }",
+    "{ Note := 'a$\n'; S7_Optimized_Access := 'TRUE' }",
   ]) assert.notEqual(errors(attr(x)), '', x);
   // the time does not grow with the square of the length
   const start = process.hrtime.bigint();
