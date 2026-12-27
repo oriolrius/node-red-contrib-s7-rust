@@ -37,6 +37,25 @@ fn item_after_the_last_address() {
     assert_eq!(first[0].as_ref().unwrap(), &vec![0u8; 50]);
 }
 
+/// The last item of a request has no fill byte: 213 bytes fit in a PDU of 241.
+#[test]
+fn odd_item_that_fills_the_pdu() {
+    use crate::wire::{Item, AREA_DB};
+    let f = FakeCpu::new(241);
+    let c = crate::client::Client::new(super::opts(&f.start()));
+    let items = [
+        Item::bytes(AREA_DB, 1, 0, 256),
+        Item::bytes(AREA_DB, 1, 300, 213),
+        Item::bytes(AREA_DB, 1, 600, 3),
+        Item::bytes(AREA_DB, 1, 610, 2),
+    ];
+    let values: Vec<Vec<u8>> = items.iter().zip(1..).map(|(i, v)| vec![v; i.size()]).collect();
+    let errs = c.run(|cn| cn.write(&items, &values)).unwrap();
+    assert!(errs.iter().all(Option::is_none), "{errs:?}");
+    let got = c.run(|cn| cn.read(&items)).unwrap();
+    assert_eq!(got.into_iter().map(|r| r.unwrap()).collect::<Vec<_>>(), values);
+}
+
 /// Values larger than the PDU go in several requests; a refused part is an
 /// error of its tag only.
 #[test]

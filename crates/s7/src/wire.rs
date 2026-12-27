@@ -733,7 +733,7 @@ impl Conn {
             let (mut size, mut end) = (10 + 2usize, start);
             while end < req.len() {
                 let n = req[end].size();
-                let add = 12 + 4 + n + n % 2;
+                let add = size % 2 + 12 + 4 + n; // fill byte only between two items
                 if size + add > pdu || end - start == 255 {
                     break;
                 }
