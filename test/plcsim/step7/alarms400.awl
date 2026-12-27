@@ -1,0 +1,157 @@
+DATA_BLOCK DB 33
+SFB 33
+BEGIN
+END_DATA_BLOCK
+DATA_BLOCK DB 34
+SFB 34
+BEGIN
+END_DATA_BLOCK
+DATA_BLOCK DB 35
+SFB 35
+BEGIN
+END_DATA_BLOCK
+DATA_BLOCK DB 36
+SFB 36
+BEGIN
+END_DATA_BLOCK
+DATA_BLOCK DB 31
+SFB 31
+BEGIN
+END_DATA_BLOCK
+ORGANIZATION_BLOCK OB 35
+TITLE = s7rs alarm test (S7-400)
+VERSION : 0.1
+VAR_TEMP
+  info : ARRAY [1 .. 20 ] OF BYTE ;
+END_VAR
+BEGIN
+NETWORK
+TITLE = messages
+      L MW 320;
+      + 1;
+      T MW 320;
+      L DW#16#33;
+      T DB33.EV_ID;
+      CALL SFB 33 , DB 33 (
+           EN_R     := TRUE,
+           SIG      := M 300.0,
+           ID       := W#16#EEEE,
+           SEVERITY := W#16#40,
+           STATUS   := MW 330,
+           SD_1     := P#M 310.0 BYTE 4,
+           SD_2     := P#M 314.0 WORD 1);
+      L DW#16#34;
+      T DB34.EV_ID;
+      CALL SFB 34 , DB 34 (
+           EN_R     := TRUE,
+           SIG_1    := M 301.0,
+           SIG_2    := M 301.1,
+           SIG_3    := M 301.2,
+           SIG_4    := M 301.3,
+           SIG_5    := M 301.4,
+           SIG_6    := M 301.5,
+           SIG_7    := M 301.6,
+           SIG_8    := M 301.7,
+           ID       := W#16#EEEE,
+           SEVERITY := W#16#40,
+           STATUS   := MW 332,
+           ACK_STATE := MW 340);
+      L DW#16#35;
+      T DB35.EV_ID;
+      CALL SFB 35 , DB 35 (
+           EN_R     := TRUE,
+           SIG_1    := M 302.0,
+           SIG_2    := M 302.1,
+           SIG_3    := M 302.2,
+           SIG_4    := M 302.3,
+           SIG_5    := M 302.4,
+           SIG_6    := M 302.5,
+           SIG_7    := M 302.6,
+           SIG_8    := M 302.7,
+           ID       := W#16#EEEE,
+           SEVERITY := W#16#40,
+           STATUS   := MW 334,
+           ACK_STATE := MW 342,
+           SD_1     := P#M 310.0 BYTE 3,
+           SD_2     := P#M 314.0 WORD 1);
+      L DW#16#36;
+      T DB36.EV_ID;
+      CALL SFB 36 , DB 36 (
+           SIG      := M 300.1,
+           ID       := W#16#EEEE,
+           SEVERITY := W#16#40,
+           STATUS   := MW 336,
+           SD_1     := P#M 310.0 BYTE 4);
+      L DW#16#31;
+      T DB31.EV_ID;
+      CALL SFB 31 , DB 31 (
+           SIG_1    := M 303.0,
+           SIG_2    := M 303.1,
+           SIG_3    := M 303.2,
+           SIG_4    := M 303.3,
+           SIG_5    := M 303.4,
+           SIG_6    := M 303.5,
+           SIG_7    := M 303.6,
+           SIG_8    := M 303.7,
+           ID       := W#16#EEEE,
+           SEVERITY := W#16#40,
+           STATUS   := MW 338,
+           SD_1     := P#M 310.0 BYTE 4);
+NETWORK
+TITLE = ALARM_SQ, ALARM_S, ALARM_DQ, ALARM_D on M 304.0 to M 304.3
+      L DW#16#60000001;
+      T MD 344;
+      CALL SFC 17 (
+           SIG      := M 304.0,
+           ID       := W#16#EEEE,
+           EV_ID    := MD 344,
+           SD       := P#M 310.0 BYTE 4,
+           RET_VAL  := MW 362);
+      L DW#16#60000002;
+      T MD 344;
+      CALL SFC 18 (
+           SIG      := M 304.1,
+           ID       := W#16#EEEE,
+           EV_ID    := MD 344,
+           SD       := P#M 310.0 BYTE 12,
+           RET_VAL  := MW 364);
+      L DW#16#60000003;
+      T MD 344;
+      CALL SFC 107 (
+           SIG      := M 304.2,
+           ID       := W#16#EEEE,
+           EV_ID    := MD 344,
+           CMP_ID   := DW#16#1,
+           SD       := P#M 310.0 BYTE 2,
+           RET_VAL  := MW 366);
+      L DW#16#60000004;
+      T MD 344;
+      CALL SFC 108 (
+           SIG      := M 304.3,
+           ID       := W#16#EEEE,
+           EV_ID    := MD 344,
+           CMP_ID   := DW#16#1,
+           SD       := P#M 310.0 BYTE 1,
+           RET_VAL  := MW 368);
+END_ORGANIZATION_BLOCK
+ORGANIZATION_BLOCK OB 1
+TITLE = main
+VERSION : 0.1
+VAR_TEMP
+  info : ARRAY [1 .. 20 ] OF BYTE ;
+END_VAR
+BEGIN
+NETWORK
+TITLE = scan counter
+      L MW 322;
+      + 1;
+      T MW 322;
+END_ORGANIZATION_BLOCK
+DATA_BLOCK DB 1
+TITLE = test data
+VERSION : 0.1
+STRUCT
+  w : ARRAY [0 .. 99 ] OF WORD ;
+END_STRUCT ;
+BEGIN
+END_DATA_BLOCK

@@ -132,8 +132,8 @@ This map shows each protocol function and where it is available. It is strict: a
 | Block download, delete | jobs 0x1A, 0x1B, 0x1C, PI service `_DELE` | ❌ | — |
 | Compress, copy RAM to ROM | PI services `_GARB`, `_MODU` | ❌ | — |
 | Cyclic data | userdata group 2, subfunctions 1 (subscribe) and 4 (unsubscribe), on its own connection; S7-300/400 only (an S7-1200/1500 answers 0x8104, not supported) | ✅ | `s7 watch` (mode "PLC subscription") |
-| Change-driven data | userdata group 2, subfunction 5 (an S7-300 answers 0x8104; S7-400 not tested) | ❌ | — |
-| Alarms and messages | userdata group 4: message service, alarm list, acknowledgement; ALARM_S/SQ/D/DQ, ALARM_8, NOTIFY (an S7-1500 answers 0x8104: S7-300/400 only). Tested with a simulated S7-300 and ALARM_S/SQ/D/DQ; ALARM_8 and NOTIFY (S7-400) are not tested with a CPU | ✅ | `s7 alarms`, `s7 info`: `alarms`, `acknowledge` (S7-1500: over S7CommPlus) |
+| Change-driven data | userdata group 2, subfunction 5 (a simulated S7-300 and S7-400 answer 0x8104, not supported) | ❌ | — |
+| Alarms and messages | userdata group 4: message service, alarm list, acknowledgement; ALARM_S/SQ/D/DQ, ALARM_8, NOTIFY (an S7-1500 answers 0x8104: S7-300/400 only). Tested with a simulated S7-300 and S7-400. The simulated S7-400 refuses the acknowledgement of ALARM, ALARM_8 and ALARM_8P, so this one is not tested | ✅ | `s7 alarms`, `s7 info`: `alarms`, `acknowledge` (S7-1500: over S7CommPlus) |
 | Protection level password | userdata group 5 (security), subfunction 1, on each connection (an S7-1500 answers 0x8104: S7-300/400 only). Tested with a fake CPU; the simulated S7-300 only confirmed the refusal of a password (0xD602) | ✅ | `s7 endpoint` (password) (S7-1500: S7CommPlus legitimation) |
 | Programmer commands, force | userdata group 1 | ❌ | — |
 | BSEND/BRCV | userdata group 6 (type/group 0x46 / 0x86), fragments of the PDU size, blocks up to 65534 bytes, over an S7 connection (Node-RED active, TSAPs of the connection) | ✅ | `s7 bsend`, `s7 brcv` (endpoint protocol "S7 partner") |
@@ -308,7 +308,8 @@ S7-1200 on the same LAN).
   subscription resources (`s7 info` → `limits`); when the PLC refuses it, the node reads cyclically.
 - The same mode with an S7-300/400 (S7comm): the PLC sends all values each period (100 to 900 ms,
   1 to 9 s, 10 to 90 s) on one more connection for the endpoint. The number of cyclic jobs is a
-  limit of the CPU. Tested with a CPU 319-3 in S7-PLCSIM V5.4, not with a real S7-300 or S7-400.
+  limit of the CPU. Tested with a CPU 319-3 and a CPU 414-3 in S7-PLCSIM V5.4, not
+  with a real CPU.
 - S7CommPlus: the PLC certificate is not verified by default (TLS then protects against passive
   capture only); set "PLC certificate" in the endpoint. No revocation check (CRL / OCSP).
 

@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `s7 alarms` with an S7-400 (S7comm): the messages of `ALARM` (SFB 33) arrive. Before, only the
+  alarm list showed them, because this block uses its own message type.
+
+### Changed
+
+- S7-400: cyclic data, alarms and `NOTIFY` are now tested with a CPU 414-3 in S7-PLCSIM V5.4
+  (`test/plcsim/live_alarms400.js`). This simulated CPU refuses the acknowledgement of `ALARM`,
+  `ALARM_8` and `ALARM_8P` (result 10, no such alarm); it is not tested with a real CPU.
+
 ## [1.5.0] - 2026-12-27
 
 ### Added

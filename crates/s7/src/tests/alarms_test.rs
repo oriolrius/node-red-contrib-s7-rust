@@ -119,6 +119,16 @@ fn alarm_8_signals() {
     assert_eq!(list(events(&mut a, 1)), [(s("0x00000005/3"), AlarmState::Acknowledged, true)]);
 }
 
+// captured from a CPU 414-3 in S7-PLCSIM V5.4: ALARM (SFB 33) has its own subfunction
+#[test]
+fn alarm_of_sfb_33() {
+    let (mut a, _c, f) = start();
+    f.send_alarm(0x04, &unhex("26122710185412214001120a1602000000060100fefeff04002011223344ff0400100000"));
+    let x = one(&mut a);
+    assert_eq!((x.id.to_string(), x.kind, x.state, x.acked), ("0x00000006/1".into(), AlarmKind::Eight, AlarmState::Coming, false));
+    assert_eq!(x.coming.unwrap().values, [vec![0x11, 0x22, 0x33, 0x44], vec![0, 0]]);
+}
+
 #[test]
 fn alarms_refused() {
     let (_f, addr) = start_fake(240); // like an S7-1500
