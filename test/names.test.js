@@ -15,7 +15,7 @@ const addr = (t, name) => t.plan(name).addrs;
 
 test('names: name = address lines', () => {
   const t = new TagNames(
-    ['// a comment', '# too', 'Speed = MD4:real', '"Motor on" = %M 10.3 // text', 'raw=DB1.DBB0[4]:byte', 'Old = DB1,INT4', 'M1 = MW8', '', 'bad line', 'x = hello', 'Two = MW2', 'speed = MD4:real', 'two = MW4'].join('\r\n'),
+    ['// a comment', '# too', 'Speed = MD4:real', '"Motor on" = %M 10.3 // text', 'raw=DB1.DBB0[4]:byte', 'Old = DB1,INT4', 'M1 = MW8', '', 'bad line', 'x = hello', 'Type abc = MW12', 'Two = MW2', 'speed = MD4:real', 'two = MW4'].join('\r\n'),
   );
   assert.deepEqual(addr(t, 'Speed'), ['MD4:real']);
   assert.deepEqual(addr(t, 'sPEED'), ['MD4:real']);
@@ -24,14 +24,15 @@ test('names: name = address lines', () => {
   assert.deepEqual(addr(t, 'Old'), ['DB1,INT4']);
   assert.deepEqual(addr(t, '"M1"'), ['MW8']);
   for (const a of ['MW8', 'MD4:real', 'DB1.DBX0.1', 'DB1,INT4', 'T5', 'IW64', 'unknown', '"DB_X".a']) assert.equal(t.plan(a), null, a);
-  assert.deepEqual(t.errors.map((e) => e.line), [9, 10, 13]);
+  assert.deepEqual(t.errors.map((e) => e.line), [9, 10, 14]);
+  assert.deepEqual(addr(t, 'Type abc'), ['MW12']);
   assert.throws(() => t.plan('Two'), /two times/); // no one knows which address is correct
   assert.throws(() => t.plan('x'), /not an address/);
   assert.deepEqual(t.list()[0], { name: 'Speed', address: 'MD4:real' });
 });
 
 test('names: symbol tables of STEP 7 and tag tables of TIA Portal', () => {
-  const sdf = '"Speed                   ","MD      4   ","REAL      ","comment, with a comma      "\r\n"Run                     ","M      10.3 ","BOOL      ",""\r\n"OB1_main","OB      1   ","OB      1 ",""';
+  const sdf = '"Speed                   ","MD      4   ","REAL      ","a "big", red motor      "\r\n"Run                     ","M      10.3 ","BOOL      ",""\r\n"OB1_main","OB      1   ","OB      1 ",""';
   const pad = (s, n) => s.padEnd(n);
   const asc = ['Speed|MD      4|REAL', 'Run|M      10.3|BOOL', 'main|OB      1|OB      1']
     .map((l) => l.split('|'))
@@ -88,6 +89,7 @@ test('names: errors of the sources', () => {
 });
 
 const source = (body, name = 'DB 1') => `DATA_BLOCK ${name}\nSTRUCT\n${body}\nEND_STRUCT;\nBEGIN\nEND_DATA_BLOCK`;
+const udt = (name, body) => `TYPE ${name}\nSTRUCT\n${body}\nEND_STRUCT;\nEND_TYPE`;
 const lines = (t) => t.errors.map((e) => e.line);
 
 test('names: an address without quotes is never a name', () => {
@@ -130,11 +132,34 @@ test('names: two definitions disable the name', () => {
     [`${one}\n${source('a : INT')}`, ['"DB1".a']], // the second one has an error
     [`${one}\nDATA_BLOCK DB 1\nSTRUCT\nb : REAL;`, ['"DB1".a']], // the second one is not complete
     [`TYPE "U"\nSTRUCT\na : INT;\nEND_STRUCT;\nEND_TYPE\nTYPE "U"\nSTRUCT\nb : REAL;\na : INT;\nEND_STRUCT;\nEND_TYPE\n${source('u : "U";')}`, ['"DB1".u.a']],
+    // the second source starts before the end of the first one
+    [`${one.replace('END_DATA_BLOCK', '')}\n${two}`, ['"DB1".a']],
+    [`${one}\n${source('b : REAL;\na : INT;', 'DB01')}`, ['"DB1".a']],
+    [`"DB1" = DB5\n${source('a : INT;', '"DB1"')}`, ['"DB1".a']],
+    [`"DB1" = DB5\n${one}`, ['"DB1".a']],
+    [source('a : INT;', '"DB1"'), ['"DB1".a']], // a name, its number is not there
+    [`U = UDT1\nU = UDT2\n${udt('UDT 1', 'x : INT;')}\n${udt('UDT 2', 'x : REAL;')}\n${source('u : "U";\na : INT;')}`, ['"DB1".a']],
+    [`U = UDT1\nU = UDT2\n${udt('"U"', 'x : INT;')}\n${source('u : UDT 1;\na : INT;')}`, ['"DB1".a']],
+    [`U = UDT1\n${udt('UDT 1', 'x : INT;')}\n${udt('"U"', 'x : REAL;')}\n${source('u : "U";\na : INT;')}`, ['"DB1".a']],
+    [`"M","DB1","UDT1",""\n"M","DB1","UDT2",""\n${udt('UDT 1', 'a : INT;')}\n${udt('UDT 2', 'b : REAL; a : INT;')}`, ['M.a', '"DB1".a']],
+    [`"M","DB1","UDT1",""\n"N","DB1","UDT2",""\n${udt('UDT 1', 'a : INT;')}\n${udt('UDT 2', 'b : REAL; a : INT;')}`, ['M.a', 'N.a']],
+    [`"M","DB1","UDT1",""\n${udt('UDT 1', 'a : INT;')}\n${two}`, ['M.a']],
+    ['Name = MW4\n"Name","MW8","INT",""', ['Name']],
     ['M = DB1\nM = DB2\n' + source('a : INT;', '"M"'), ['M.a']],
   ]) {
     const t = new TagNames(text);
     assert.ok(t.errors.length, text);
-    for (const tag of tags) assert.throws(() => t.plan(tag), /error|two times/, `${tag} of ${text}`);
+    for (const tag of tags) assert.throws(() => t.plan(tag), /error|two times|another block/, `${tag} of ${text}`);
+  }
+  // the same things without a conflict
+  for (const text of [
+    `"M","DB1","UDT1",""\n${udt('UDT 1', 'a : INT;')}`,
+    `"M","DB1","UDT1",""\n"U","UDT1","UDT1",""\n${udt('"U"', 'a : INT;')}\nDATA_BLOCK "M"\n"U"\nBEGIN\nEND_DATA_BLOCK`,
+    `"M","DB   01 ","DB 1",""\n"M","DB1","DB1",""\n${one}`,
+    `"DB1" = DB1\nM = DB1\n${source('a : INT;', '"DB1"')}`,
+  ]) {
+    const t = new TagNames(text);
+    assert.deepEqual([t.errors, addr(t, 'M.a'), addr(t, '"DB1".a')], [[], ['DB1.DBW0:int'], ['DB1.DBW0:int']], text);
   }
   const t = new TagNames(`M = DB1\nN = DB1\n${one}`); // two names of one DB
   assert.deepEqual([t.errors, addr(t, 'M.a'), addr(t, 'N.a')], [[], ['DB1.DBW0:int'], ['DB1.DBW0:int']]);
@@ -146,6 +171,12 @@ test('names: a quoted name with a dot is not a member', () => {
   assert.deepEqual(addr(t, '"Pump".speed'), ['DB5.DBD0:real']);
   assert.deepEqual(addr(t, '"Pump.speed"'), ['MW8']);
   assert.deepEqual(addr(t, 'Fan.speed'), ['MW6']);
+  // also when the source of the DB has an error or is not there
+  for (const src of [source('speed : Variant;', '"Pump"'), '']) {
+    const x = new TagNames(`"Pump.speed" = MW8\nPump = DB5\n${src}`);
+    assert.throws(() => x.plan('Pump.speed'), /not there, or it has an error/);
+    assert.deepEqual(addr(x, '"Pump.speed"'), ['MW8']);
+  }
   for (const { name, address } of t.list()) assert.deepEqual(addr(t, name), [address], name);
 });
 
