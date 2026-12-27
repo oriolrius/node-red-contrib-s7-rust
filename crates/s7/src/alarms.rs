@@ -7,9 +7,9 @@
 //! (`Conn::active_alarms`) is also a normal request; the acknowledgement needs
 //! the connection of the message service.
 //!
-//! Frames (ALARM_S, ALARM_SQ, ALARM_D, ALARM_DQ checked with a CPU 319-3 in
-//! S7-PLCSIM V5.4; ALARM_8 and NOTIFY from the Wireshark dissector, not
-//! checked with a CPU):
+//! Frames (checked with a CPU 319-3 and a CPU 414-3 in S7-PLCSIM V5.4. The
+//! simulated S7-400 answers 0x0A to each acknowledgement of ALARM, ALARM_8 and
+//! ALARM_8P: this one is not checked):
 //! - message service: sub 02, payload <events> 00 <8-byte name> <type> 00;
 //!   events bit 7 = alarms, bit 0 = operating mode; type 09 = ALARM_S family,
 //!   05 = ALARM_8 family.
@@ -35,6 +35,7 @@ use crate::wire::{parse_read_data, parse_reply, Conn, OwnedReply};
 
 const SUB_SZL: u8 = 0x01;
 const SUB_MSG_SERVICE: u8 = 0x02;
+const SUB_ALARM: u8 = 0x04;
 const SUB_ALARM8: u8 = 0x05;
 const SUB_NOTIFY: u8 = 0x06;
 const SUB_ACK: u8 = 0x0B;
@@ -566,7 +567,7 @@ impl Alarms {
         }
         let kind = match p[6] {
             SUB_ALARM_S | SUB_ALARM_SQ => Some(AlarmKind::S),
-            SUB_ALARM8 => Some(AlarmKind::Eight),
+            SUB_ALARM | SUB_ALARM8 => Some(AlarmKind::Eight),
             SUB_NOTIFY | SUB_NOTIFY8 => Some(AlarmKind::Notify),
             SUB_ACK_IND => None,
             _ => return Ok(None), // for example diagnostic messages
