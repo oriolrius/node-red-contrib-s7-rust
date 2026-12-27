@@ -576,7 +576,7 @@ impl Device for S7Dev {
     }
 
     /// Actions: status, identify, cpuState, szl {id, index}, szlList, clock,
-    /// setClock {time?}, syncClock {thresholdMs}, blocks, listBlocks {type},
+    /// setClock {time?}, syncClock {thresholdMs}, diagnostics, diagBuffer {count}, blocks, listBlocks {type},
     /// blockInfo {type, number}, alarms, acknowledge {ids, all}. STOP/START and block upload are not exposed.
     fn call(&self, action: &str, a: &J) -> Result<J, String> {
         Ok(match action {
@@ -607,6 +607,30 @@ impl Device for S7Dev {
                 let index = arg_u64(a, "index").unwrap_or(0) as u16;
                 let (len, data) = self.run(|cn| cn.read_szl(id, index))?;
                 json!({"id": id, "index": index, "name": szl_name(id), "recordLength": len, "data": hex(&data)})
+            }
+            "diagnostics" => {
+                let (state, _) = self.run(|cn| cn.cpu_state())?;
+                let leds = self.run(|cn| cn.leds())?;
+                let cycle = self.run(|cn| cn.cycle_time())?;
+                let prot = self.run(|cn| cn.protection())?;
+                let mem = self.run(|cn| cn.memory())?;
+                json!({
+                    "state": state,
+                    "leds": leds.map(|l| l.into_iter().map(|x| (x.name, json!(x.state.name()))).collect::<serde_json::Map<_, _>>()),
+                    "cycleTime": cycle.map(|c| json!({"lastMs": c.last, "minMs": c.min, "maxMs": c.max})),
+                    "protection": prot.map(|p| json!({"level": p.level, "configuredLevel": p.configured, "modeSelector": p.selector_name()})),
+                    "memory": mem.map(|l| l.iter()
+                        .map(|m| json!({"name": m.name, "size": m.size, "used": m.used, "largestFree": m.largest_free}))
+                        .collect::<Vec<_>>()),
+                })
+            }
+            "diagBuffer" => {
+                let n = match a.get("count") {
+                    None | Some(J::Null) => 10,
+                    Some(_) => arg_u64(a, "count").filter(|n| (1..=500).contains(n)).ok_or("diagBuffer: count must be 1 to 500")?,
+                };
+                let l = self.run(|cn| cn.diag_buffer(n as u16))?;
+                J::Array(l.iter().map(diag_json).collect())
             }
             "szlList" => {
                 let ids = self.run(|cn| cn.szl_ids())?;
@@ -690,7 +714,7 @@ impl Device for S7Dev {
             }
             x => {
                 return Err(format!(
-                    "unknown action {x:?} for s7 (status, identify, cpuState, szl, szlList, clock, setClock, syncClock, blocks, listBlocks, blockInfo, alarms, acknowledge)"
+                    "unknown action {x:?} for s7 (status, identify, cpuState, szl, szlList, clock, setClock, syncClock, diagnostics, diagBuffer, blocks, listBlocks, blockInfo, alarms, acknowledge)"
                 ))
             }
         })
@@ -705,6 +729,15 @@ impl Device for S7Dev {
         *self.alarms.lock().unwrap() = AlarmConn::default();
         self.ep.close();
     }
+}
+
+/// One entry of the diagnostic buffer.
+fn diag_json(e: &s7::DiagEvent) -> J {
+    let ob = e.priority != 0xFF;
+    json!({
+        "time": e.time.map(|t| fmt_rfc3339_offset(&t)), "id": format!("0x{:04X}", e.id), "class": e.class(), "text": e.text(),
+        "ob": ob.then_some(e.ob), "priority": ob.then_some(e.priority), "data": hex(&e.data),
+    })
 }
 
 /// The `time` argument of setClock: RFC 3339, also with a space or lower-case letters

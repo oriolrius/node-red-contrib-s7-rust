@@ -3,7 +3,7 @@
     "id": "c4",
     "type": "comment",
     "name": "Diagnostics with s7 info",
-    "info": "status: connection state and latency (no PLC request).\ncpuState: RUN or STOP.\nidentify: order number and firmware (S7comm).\nmsg.action overrides the action of the node.",
+    "info": "status: connection state and latency (no PLC request).\ncpuState: RUN or STOP.\nidentify: order number and firmware (S7comm).\ndiagnostics: LEDs, cycle time, protection level, memory (S7comm; most of it S7-300/400).\ndiagBuffer: the last entries of the diagnostic buffer (S7-300/400).\nmsg.action overrides the action of the node.",
     "x": 200,
     "y": 40,
     "wires": []
@@ -138,6 +138,92 @@
     ]
   },
   {
+    "id": "i9",
+    "type": "inject",
+    "name": "diagnostics",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.5,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 130,
+    "y": 220,
+    "wires": [
+      [
+        "n5"
+      ]
+    ]
+  },
+  {
+    "id": "n5",
+    "type": "s7rs-info",
+    "name": "",
+    "endpoint": "ep4",
+    "action": "diagnostics",
+    "args": "",
+    "x": 320,
+    "y": 220,
+    "wires": [
+      [
+        "d6"
+      ]
+    ]
+  },
+  {
+    "id": "i10",
+    "type": "inject",
+    "name": "diagBuffer",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.5,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 130,
+    "y": 260,
+    "wires": [
+      [
+        "n6"
+      ]
+    ]
+  },
+  {
+    "id": "n6",
+    "type": "s7rs-info",
+    "name": "",
+    "endpoint": "ep4",
+    "action": "diagBuffer",
+    "args": "{\"count\": 20}",
+    "x": 320,
+    "y": 260,
+    "wires": [
+      [
+        "d6"
+      ]
+    ]
+  },
+  {
     "id": "d6",
     "type": "debug",
     "name": "result",
@@ -150,7 +236,7 @@
     "statusVal": "",
     "statusType": "auto",
     "x": 520,
-    "y": 140,
+    "y": 180,
     "wires": []
   },
   {
