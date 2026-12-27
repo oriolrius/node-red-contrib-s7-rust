@@ -18,6 +18,7 @@
       reconnect: { value: 5000, validate: RED.validators.number() },
       gap: { value: 5 },
       byteOrder: { value: 'big' },
+      names: { value: '' },
       logLevel: { value: 'warn' },
       tsap: { value: 'SIMATIC-ROOT-HMI' },
       tls: { value: false },
@@ -54,6 +55,23 @@
       };
       $('#node-config-input-protocol, #node-config-input-cpu, #node-config-input-tls, #node-config-input-certVerify').on('change', sync);
       sync();
+      // adds a file to the tag names; STEP 7 writes its files in the ANSI code page of Windows
+      $('#s7rs-names-load').on('click', () => $('#s7rs-names-file').trigger('click'));
+      $('#s7rs-names-file').on('change', async function () {
+        const names = $('#node-config-input-names');
+        for (const f of this.files) {
+          const b = await f.arrayBuffer();
+          let t;
+          try {
+            t = new TextDecoder('utf-8', { fatal: true }).decode(b);
+          } catch (e) {
+            t = new TextDecoder('windows-1252').decode(b);
+          }
+          names.val(`${names.val().replace(/\s+$/, '')}\n${t}`.replace(/^\n/, ''));
+        }
+        names.trigger('change');
+        this.value = '';
+      });
       // reads the certificate of the deployed endpoint (the user checks it before trusting it)
       $('#s7rs-cert-read').on('click', () => {
         const out = $('#s7rs-cert-info').text(node._('s7rs-endpoint.cert.reading'));
@@ -156,6 +174,14 @@
       <option value="big" data-i18n="s7rs-endpoint.byteOrder.big"></option>
       <option value="little" data-i18n="s7rs-endpoint.byteOrder.little"></option>
     </select>
+  </div>
+  <div class="form-row s7rs-classic">
+    <label for="node-config-input-names"><i class="fa fa-tags"></i> <span data-i18n="s7rs-endpoint.label.names"></span></label>
+    <textarea id="node-config-input-names" rows="6" wrap="off" data-i18n="[placeholder]s7rs-endpoint.placeholder.names" style="width: 70%; font-family: monospace; font-size: 11px"></textarea>
+    <div style="margin: 4px 0 0 104px">
+      <button type="button" class="red-ui-button" id="s7rs-names-load" data-i18n="s7rs-endpoint.names.load"></button>
+      <input type="file" id="s7rs-names-file" multiple accept=".sdf,.asc,.seq,.awl,.scl,.db,.udt,.txt" style="display: none" />
+    </div>
   </div>
   <div class="form-row s7rs-plus">
     <label for="node-config-input-tsap" data-i18n="s7rs-endpoint.label.remoteTsap"></label>

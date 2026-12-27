@@ -243,11 +243,36 @@ Without a type, the size gives one: `X` bool, `B` byte, `W` word, `D` dword.
 **nodes7 syntax** (S7comm and S7CommPlus): `DB1,REAL4`, `DB5,X0.1`, `DB2,S7.10`, `MI14`, `MR38`,
 `DB1,INT0.5` (5 INTs). Types with an `R` prefix (`RWORD`, `RDI`) are little-endian.
 
-**Symbols** (S7CommPlus only): `"DB_Data".speed`, `"DB_Data".values[2]`, `"DB_Data".mat[1,2]`,
+**Symbols** (S7CommPlus, from the PLC): `"DB_Data".speed`, `"DB_Data".values[2]`, `"DB_Data".mat[1,2]`,
 `"DB_Data".st.x`, PLC tag names (`Motor_On`), or any name with the `sym:` prefix. Use
 `s7 info` → `browse` to list all symbols. Symbols and absolute addresses mix in one request.
 
-**Structures and whole DBs** (S7CommPlus only): a symbol without the last member gives an object:
+**Tag names for S7comm**: S7comm has only addresses. The field "Tag names" of the endpoint gives them
+names, also for structures and whole DBs. Paste these texts there, in any mix, or add the files:
+
+```text
+Speed = MD4:real                one name = address in each line
+"Motors" = DB5                  the number of a DB that has its source below
+```
+
+- the symbol table of STEP 7 (`.sdf`, `.asc` or `.seq`), or rows copied from a PLC tag table of TIA
+  Portal;
+- sources of DBs and types: TIA Portal *Generate source from blocks* (`.db`, `.udt`), STEP 7
+  *Generate source* (`.awl`). The endpoint calculates the address of each member, so
+  `"Motors".pump[2].speed` and `"Motors".pump` work in `s7 read`, `s7 write` and `s7 watch`.
+  `s7 info` → `names` lists the names with their addresses.
+
+> **After a change of a DB in the PLC, put its new source in the endpoint.** The node cannot see that
+> the addresses are old: a write can go to another variable. DBs with optimized access have no
+> addresses (use S7CommPlus). Instance DBs of FBs are not supported.
+
+The calculated addresses are the same as those of an S7-1500 (PLCSIM Advanced) and of a CPU 319
+(S7-PLCSIM V5.4). In a DB of an S7-300/400, each row of a `Bool` array with more dimensions starts at a
+new byte: set "CPU" in the endpoint, the layout depends on it. The values are those of the
+address types: `DATE_AND_TIME` and `DTL` are in the time zone of the Node-RED host (S7CommPlus: UTC),
+`LTIME` is in ns.
+
+**Structures and whole DBs** (S7CommPlus, or S7comm with tag names): a symbol without the last member gives an object:
 `"DB_Data"` (the whole DB), `"DB_Data".st`, `"DB_Data".list` (array of structures: an array of
 objects), `"DB_Data".list[2]`, `"DB_Data".mat` (more dimensions: nested arrays).
 
@@ -274,7 +299,7 @@ objects), `"DB_Data".list[2]`, `"DB_Data".mat` (more dimensions: nested arrays).
 | TIME, S5TIME, LTIME, TOD (S7comm) | number: TIME and S5TIME in ms, LTIME in ns, TOD in ms of the day |
 | TIME, LTIME, TOD, LTOD (S7CommPlus) | number of ms, with a fraction; a string when a number cannot hold all the digits |
 | arrays (`[n]`) | array |
-| structures, whole DBs (S7CommPlus) | object |
+| structures, whole DBs | object |
 
 For writes, the node also accepts `Date`, `BigInt`, `Buffer` (for byte arrays) and numeric strings.
 
@@ -291,6 +316,7 @@ Import them in the editor: **Menu → Import → Examples → node-red-contrib-s
 | 05 - S7CommPlus alarms | alarm messages and acknowledgement |
 | 06 - BSEND and BRCV | data blocks from and to a PLC program |
 | 07 - USEND and URCV | areas without acknowledgement from and to a PLC program |
+| 08 - S7comm tag names | names and structures for S7comm addresses, from the source of a DB |
 
 All examples use the address `192.168.0.1`. Change it in the endpoint.
 

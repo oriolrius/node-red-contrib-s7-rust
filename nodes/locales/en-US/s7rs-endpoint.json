@@ -15,6 +15,7 @@
       "reconnect": "Reconnect (ms)",
       "gap": "Gap (bytes)",
       "byteOrder": "Byte order",
+      "names": "Tag names",
       "remoteTsap": "Remote TSAP",
       "tls": "TLS 1.3 (S7-1500 ≥ V2.9, S7-1200 ≥ V4.5)",
       "certVerify": "PLC certificate",
@@ -43,6 +44,9 @@
       "notDeployed": "deploy the endpoint with TLS first",
       "refused": "NOT TRUSTED by the check of the deployed endpoint. Compare it with the certificate in TIA Portal before you use it."
     },
+    "names": {
+      "load": "Add a file…"
+    },
     "link": {
       "default": "CPU default",
       "basic": "S7 Basic / other"
@@ -56,6 +60,7 @@
     },
     "placeholder": {
       "default": "default",
+      "names": "Speed = MD4:real\n\"Motors\" = DB5\n(or a symbol table and sources of DBs, see the help)",
       "username": "empty: legacy password only",
       "password": "empty: no password",
       "certName": "empty: the host (IP address or DNS name)"
@@ -65,7 +70,9 @@
       "partner": "TSAPs of the S7 connection in TIA Portal: local = partner TSAP (e.g. 03.00), remote = PLC TSAP (e.g. 10.01)"
     },
     "errors": {
-      "open": "S7 __host__: __error__"
+      "open": "S7 __host__: __error__",
+      "names": "tag names, line __line__: __error__",
+      "moreNames": "tag names: __n__ more errors"
     }
   }
 }

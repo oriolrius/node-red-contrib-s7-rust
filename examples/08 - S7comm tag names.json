@@ -1,0 +1,173 @@
+[
+  {
+    "id": "s7n_tab",
+    "type": "tab",
+    "label": "S7comm tag names",
+    "info": "The endpoint has names for a DB with the PLC tag Speed and the source of the DB \"Motors\".\nChange the address and the source to those of your PLC. The DB must not have optimized access."
+  },
+  {
+    "id": "s7n_ep",
+    "type": "s7rs-endpoint",
+    "name": "PLC",
+    "protocol": "s7",
+    "host": "192.168.0.1",
+    "port": "102",
+    "cpu": "1500",
+    "timeout": "5000",
+    "reconnect": "5000",
+    "byteOrder": "big",
+    "logLevel": "warn",
+    "names": "// name = address\nSpeed = MD4:real\n\"Motors\" = DB5\n\n// the source of the type and of the DB\nTYPE \"Motor\"\nSTRUCT\n  run : Bool;\n  speed : Real;\n  name : String[20];\nEND_STRUCT;\nEND_TYPE\n\nDATA_BLOCK \"Motors\"\n{ S7_Optimized_Access := 'FALSE' }\nSTRUCT\n  count : Int;\n  pump : Array[1..2] of \"Motor\";\nEND_STRUCT;\nBEGIN\nEND_DATA_BLOCK\n"
+  },
+  {
+    "id": "s7n_i1",
+    "type": "inject",
+    "z": "s7n_tab",
+    "name": "read",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 80,
+    "wires": [
+      [
+        "s7n_r"
+      ]
+    ]
+  },
+  {
+    "id": "s7n_r",
+    "type": "s7rs-read",
+    "z": "s7n_tab",
+    "name": "tag and structure",
+    "endpoint": "s7n_ep",
+    "tags": "Speed\n\"Motors\".pump[1]",
+    "output": "auto",
+    "x": 390,
+    "y": 80,
+    "wires": [
+      [
+        "s7n_d1"
+      ]
+    ]
+  },
+  {
+    "id": "s7n_d1",
+    "type": "debug",
+    "z": "s7n_tab",
+    "name": "values",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 650,
+    "y": 80,
+    "wires": []
+  },
+  {
+    "id": "s7n_i2",
+    "type": "inject",
+    "z": "s7n_tab",
+    "name": "write speed",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "payload": "{\"\\\"Motors\\\".pump[1]\":{\"speed\":12.5}}",
+    "payloadType": "json",
+    "x": 150,
+    "y": 140,
+    "wires": [
+      [
+        "s7n_w"
+      ]
+    ]
+  },
+  {
+    "id": "s7n_w",
+    "type": "s7rs-write",
+    "z": "s7n_tab",
+    "name": "one member of the structure",
+    "endpoint": "s7n_ep",
+    "tag": "",
+    "x": 390,
+    "y": 140,
+    "wires": [
+      [
+        "s7n_d2"
+      ]
+    ]
+  },
+  {
+    "id": "s7n_d2",
+    "type": "debug",
+    "z": "s7n_tab",
+    "name": "written",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 650,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "s7n_i3",
+    "type": "inject",
+    "z": "s7n_tab",
+    "name": "list the names",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "once": false,
+    "payload": "",
+    "payloadType": "date",
+    "x": 150,
+    "y": 200,
+    "wires": [
+      [
+        "s7n_n"
+      ]
+    ]
+  },
+  {
+    "id": "s7n_n",
+    "type": "s7rs-info",
+    "z": "s7n_tab",
+    "name": "names",
+    "endpoint": "s7n_ep",
+    "action": "names",
+    "x": 390,
+    "y": 200,
+    "wires": [
+      [
+        "s7n_d3"
+      ]
+    ]
+  },
+  {
+    "id": "s7n_d3",
+    "type": "debug",
+    "z": "s7n_tab",
+    "name": "names",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 650,
+    "y": 200,
+    "wires": []
+  }
+]

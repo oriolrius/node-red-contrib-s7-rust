@@ -5,11 +5,12 @@
 
 const { acquire, release } = require('../lib/napi-bridge');
 const { text, intOrUndef } = require('../lib/common');
+const { TagNames } = require('../lib/names');
 
 // Diagnostics the editor may call through the admin API (read-only actions).
 const ADMIN_ACTIONS = new Set([
   'identify', 'cpuState', 'szl', 'szlList', 'clock', 'diagnostics', 'diagBuffer', 'blocks', 'listBlocks', 'blockInfo',
-  'info', 'certificate', 'limits', 'dbs', 'browse', 'alarms', 'links', 'resolve',
+  'info', 'certificate', 'limits', 'dbs', 'browse', 'alarms', 'links', 'resolve', 'names',
 ]);
 
 module.exports = function (RED) {
@@ -67,6 +68,12 @@ module.exports = function (RED) {
       gap: intOrUndef(config.gap),
       littleEndian: config.byteOrder === 'little',
     };
+    if (params.protocol === 's7' && String(config.names || '').trim()) {
+      params.names = new TagNames(config.names, params.cpu);
+      const { errors } = params.names;
+      for (const e of errors.slice(0, 10)) node.warn(text(RED, 's7rs-endpoint.errors.names', e));
+      if (errors.length > 10) node.warn(text(RED, 's7rs-endpoint.errors.moreNames', { n: errors.length - 10 }));
+    }
     node.ready = node.bridge.open(params).catch((err) => {
       node.error(text(RED, 's7rs-endpoint.errors.open', { host: params.host, error: err.message }));
       node.state = { state: 'faulted', detail: err.message };

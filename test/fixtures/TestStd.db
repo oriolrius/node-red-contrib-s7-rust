@@ -1,0 +1,73 @@
+DATA_BLOCK "TestStd"
+{ S7_Optimized_Access := 'FALSE' }
+VERSION : 0.1
+NON_RETAIN
+   STRUCT 
+      x0 : Bool;
+      x1 : Bool;
+      by : Byte;
+      x2 : Bool;
+      w : Word;
+      x3 : Bool;
+      si : SInt;
+      flags : Array[0..9] of Bool;
+      x4 : Bool;
+      flags2 : Array[0..1, 0..2] of Bool;
+      flags3 : Array[0..1, 0..9] of Bool;
+      bytes3 : Array[1..3] of Byte;
+      by2 : Byte;
+      bytes23 : Array[0..1, 1..3] of Byte;
+      ints : Array[-1..1] of Int;
+      reals : Array[0..1, 0..2] of Real;
+      "name" : String[5];
+      names : Array[1..2] of String[5];
+      x5 : Bool;
+      full : String;
+      ws : WString[3];
+      wc : WChar;
+      c : Char;
+      chars : Array[0..2] of Char;
+      "with space" : Int;
+      st : Struct
+         a : Bool;
+         b : Byte;
+         in : Struct
+            y : Byte;
+         END_STRUCT;
+         z : Bool;
+      END_STRUCT;
+      x6 : Bool;
+      sts : Array[1..2] of Struct
+         q : Byte;
+         r : Array[0..2] of Bool;
+         s : Byte;
+      END_STRUCT;
+      ui : UInt;
+      us : USInt;
+      ud : UDInt;
+      ul : ULInt;
+      li : LInt;
+      lw : LWord;
+      lr : LReal;
+      d : Date;
+      t : Time;
+      td : Time_Of_Day;
+      s5 : S5Time;
+      dtl {InstructionName := 'DTL'; LibVersion := '1.0'} : DTL;
+      "dt" : Date_And_Time;
+      x7 : Bool;
+      lt : LTime;
+      ltod : LTime_Of_Day;
+      ldt : LDT;
+      last : Bool;
+   END_STRUCT;
+
+
+BEGIN
+   x1 := TRUE;
+   ints[0] := -7;
+   "name" := 'a;b';
+   st.in.y := 16#22;
+
+END_DATA_BLOCK
+

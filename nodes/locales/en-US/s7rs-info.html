@@ -33,6 +33,8 @@
       (S7-300/400; default 10): <code>time</code> (null when the PLC gives no valid time), <code>id</code>, <code>class</code>, <code>text</code>
       (null for an event that this node does not know: see the event id in the STEP 7 help),
       <code>ob</code> and <code>priority</code> of the OB that was active, <code>data</code> (hex)</li>
+    <li><code>names</code>: the tag names of the endpoint: <code>name</code>, <code>address</code>, and
+      <code>array</code> (the limits) for an array; at most 5000</li>
     <li><code>szlList</code>, <code>szl {id, index}</code>: system status lists (raw data in hex)</li>
     <li><code>clock</code>, <code>setClock {time?}</code>, <code>syncClock {thresholdMs}</code>: PLC clock</li>
     <li><code>blocks</code>, <code>listBlocks {type}</code>, <code>blockInfo {type, number}</code></li>

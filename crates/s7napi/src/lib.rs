@@ -509,6 +509,17 @@ impl S7Native {
     }
 }
 
+/// checkValues(tags, values) -> [error or ""]: can these S7comm addresses take
+/// these values? It sends nothing. A write of a structure asks this first.
+#[napi]
+pub fn check_values(tags: Vec<String>, values: Vec<Unknown<'_>>) -> Vec<String> {
+    let check = |t: &String, v: &Unknown<'_>| {
+        let v = js_to_val(v).map_err(|e| format!("{t}: {e}"))?;
+        s7::parse_tag(t).and_then(|t| t.value_from(&v)).map(drop).map_err(|e| e.to_string())
+    };
+    tags.iter().zip(&values).map(|(t, v)| check(t, v).err().unwrap_or_default()).collect()
+}
+
 /// Columnar result: vals[i] (null when bad) and errs = [[i, message], ...].
 fn columns<'e, 'a>(env: &'e Env, outs: impl ExactSizeIterator<Item = &'a Out>) -> napi::Result<(Array<'e>, Array<'e>)> {
     let mut vals = env.create_array(outs.len() as u32)?;
