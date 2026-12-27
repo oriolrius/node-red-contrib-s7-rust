@@ -226,9 +226,30 @@ fn parse_leds(rec_len: usize, recs: &[u8]) -> Result<Vec<Led>> {
     if rec_len < 4 {
         return Err(io(format!("LEDs: record length {rec_len}")));
     }
-    const NAMES: [&str; 21] = [
-        "SF", "INTF", "EXTF", "RUN", "STOP", "FRCE", "CRST", "BAF", "USR", "USR1", "BUS1F", "BUS2F", "REDF", "MSTR", "RACK0", "RACK1",
-        "RACK2", "IFM1F", "IFM2F", "BUS3F", "MAINT",
+    // 12: BUS5F with the CPUs 414-3, 416-3 and 416F-3 PN/DP, BUS2F with the others
+    const NAMES: [&str; 22] = [
+        "SF",
+        "INTF",
+        "EXTF",
+        "RUN",
+        "STOP",
+        "FRCE",
+        "CRST",
+        "BAF",
+        "USR",
+        "USR1",
+        "BUS1F",
+        "BUS2F/BUS5F",
+        "REDF",
+        "MSTR",
+        "RACK0",
+        "RACK1",
+        "RACK2",
+        "IFM1F",
+        "IFM2F",
+        "BUS3F",
+        "MAINT",
+        "DC24V",
     ];
     let led = |r: &[u8]| {
         let mut name = match (r[1] as usize).checked_sub(1).and_then(|i| NAMES.get(i)) {
@@ -301,7 +322,8 @@ pub struct Memory {
     pub name: &'static str,
     pub size: u32,
     pub used: u32,
-    pub largest_free: u32,
+    /// None: the CPU does not give it.
+    pub largest_free: Option<u32>,
 }
 
 /// SZL 0x0013: <index> <code> <size> <mode> <granularity>, then for two areas
@@ -320,7 +342,13 @@ fn parse_memory(rec_len: usize, recs: &[u8]) -> Result<Vec<Memory>> {
         };
         let be = |i: usize| u32::from_be_bytes([r[i], r[i + 1], r[i + 2], r[i + 3]]);
         let used = be(16).saturating_add(be(28));
-        (be(4) != 0).then(|| Memory { name, size: be(4), used, largest_free: be(20).max(be(32)) })
+        // 0 = no information, except when the area is full
+        let block = |i: usize| match (be(i), be(i + 4), be(i + 8)) {
+            (size, used, 0) if used < size => None,
+            (_, _, free) => Some(free),
+        };
+        let areas = [12, 24].into_iter().filter(|&i| be(i) != 0).map(block).collect::<Option<Vec<_>>>();
+        (be(4) != 0).then(|| Memory { name, size: be(4), used, largest_free: areas.and_then(|a| a.into_iter().max()) })
     };
     Ok(recs.chunks_exact(rec_len).filter_map(memory).collect())
 }
@@ -435,7 +463,7 @@ mod tests {
         assert_eq!((p, p.selector_name()), (Protection { level: 1, configured: 1, selector: 1 }, Some("RUN")));
         let m = c.memory().unwrap().unwrap();
         assert_eq!(m.len(), 2);
-        assert_eq!(m[0], Memory { name: "work memory", size: 0x7FFF_FFFF, used: 0x17214, largest_free: 0x7FFE_8DEB });
+        assert_eq!(m[0], Memory { name: "work memory", size: 0x7FFF_FFFF, used: 0x17214, largest_free: Some(0x7FFE_8DEB) });
     }
 
     #[test]
@@ -487,6 +515,25 @@ mod tests {
         let mut c = Conn::dial(&opts(&addr)).unwrap();
         assert!(c.cycle_time().unwrap_err().to_string().contains("record length 10"));
         assert!(c.protection().unwrap_err().to_string().contains("record length 6"));
+    }
+
+    #[test]
+    fn bus_led_and_free_blocks() {
+        assert_eq!(parse_leds(4, &unhex("000c0100")).unwrap()[0].name, "BUS2F/BUS5F");
+        // two areas: size, used, largest free block
+        let free = |a: [u32; 3], b: [u32; 3]| {
+            let mut r = unhex("00010003");
+            (a[0] + b[0]).to_be_bytes().iter().for_each(|x| r.push(*x));
+            r.extend([0, 4, 0, 0]);
+            a.iter().chain(&b).for_each(|x| r.extend(x.to_be_bytes()));
+            parse_memory(36, &r).unwrap()[0].largest_free
+        };
+        assert_eq!(free([65536, 16384, 0], [0; 3]), None);
+        assert_eq!(free([65536, 16384, 8192], [0; 3]), Some(8192));
+        assert_eq!(free([0; 3], [65536, 16384, 8192]), Some(8192));
+        assert_eq!(free([65536, 16384, 8192], [65536, 0, 0]), None);
+        assert_eq!(free([65536, 16384, 8192], [65536, 0, 65536]), Some(65536));
+        assert_eq!(free([65536, 65536, 0], [0; 3]), Some(0)); // full
     }
 
     #[test]
