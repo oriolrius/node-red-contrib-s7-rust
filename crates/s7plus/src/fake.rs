@@ -1289,6 +1289,14 @@ fn db1_vars() -> Vec<Vt> {
         vt("Bools", 0x2A, SDT_BOOL, OffsetInfo { opt_addr: 206, non_opt_addr: 206, count: 10, ..oi(OI_ARRAY_1DIM) }, 0),
         // a Bool of an optimized S7-1500 DB (softdatatype BBool)
         vt("BFlag", 0x2B, SDT_BBOOL, std_oi(208, 0), 0),
+        vt("__proto__", 0x2D, SDT_INT, std_oi(234, 234), 0), // a name with a special meaning in JavaScript
+        vt(
+            "Stamps",
+            0x2C,
+            SDT_DTL,
+            OffsetInfo { opt_addr: 210, non_opt_addr: 210, count: 2, relation_id: TI_DTL, ..oi(OI_STRUCT_1DIM) },
+            0,
+        ),
     ]
 }
 
@@ -1512,7 +1520,11 @@ impl FakeModel {
     fn fill(&mut self, base: &ItemAddress, vars: &[Vt]) {
         for v in vars {
             let a = base.child(v.lid);
-            if v.oi.kind == OI_STRUCT_1DIM {
+            if v.oi.kind == OI_STRUCT_1DIM && v.sdt == SDT_DTL {
+                for i in 0..v.oi.count {
+                    self.sym.insert(a.child(i).access_string(), zero_for(v.sdt, 0));
+                }
+            } else if v.oi.kind == OI_STRUCT_1DIM {
                 for i in 0..v.oi.count {
                     self.fill(&a.child(i).child(1), &udt_vars());
                 }
@@ -1526,6 +1538,18 @@ impl FakeModel {
                 self.sym.insert(a.access_string(), zero_for(v.sdt, v.oi.info1));
             }
         }
+    }
+
+    /// A download that gives the members of the UDT (S.x, S.y) other LIDs.
+    pub fn move_udt(&mut self) {
+        let mut vars = udt_vars();
+        vars.iter_mut().for_each(|v| v.lid += 2);
+        self.types.insert(TI_UDT, type_obj(TI_UDT, true, 6, &vars));
+        let s = ItemAddress { area: db_area(1), sub_area: ATTR_DB_VALUE_ACTUAL, ..Default::default() }.child(0x11);
+        for v in udt_vars() {
+            self.sym.remove(&s.child(v.lid).access_string());
+        }
+        self.fill(&s, &vars);
     }
 
     /// A stored value, or an element of a stored array.

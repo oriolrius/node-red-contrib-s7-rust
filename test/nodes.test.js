@@ -210,6 +210,98 @@ test('S7CommPlus: absolute and symbolic tags, info, watch', async () => {
   await until(() => watched.some((m) => m.payload === 8));
 });
 
+test('S7CommPlus: structures, arrays of structures and whole DBs', async () => {
+  const addr = fakes.startFakeS7Plus(false, true);
+  const [host, port] = addr.split(':');
+  await load({ protocol: 's7plus', host, port }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'r', type: 's7rs-read', tags: '' },
+    { id: 'wa1', type: 's7rs-watch', tags: '"Data_block_1".S', interval: 50, onChange: true, output: 'each' },
+    { id: 'wa2', type: 's7rs-watch', tags: '"Data_block_1".S', mode: 'push', interval: 100, output: 'each' },
+  ]);
+  const [poll, push] = [collect('wa1'), collect('wa2')];
+  const read = async (topic) => (await ask('r', { topic })).payload;
+  const write = (topic, payload) => ask('w', { topic, payload: { [topic]: payload } });
+  const [S, SA, MAT, DB] = ['"Data_block_1".S', '"Data_block_1".SA', '"Data_block_1".Mat', '"Data_block_1"'];
+
+  await write(S, { x: 3, y: 1.5 });
+  assert.deepEqual(await read(S), { x: 3, y: 1.5 });
+  await write(S, { x: 4 }); // only some members
+  assert.deepEqual(await read(S), { x: 4, y: 1.5 });
+  await until(() => [poll, push].every((l) => l.some((m) => m.payload && m.payload.x === 4 && m.payload.y === 1.5)));
+
+  await write(SA, [{ x: 1, y: 0.5 }, { x: 2 }]);
+  assert.deepEqual(await read(SA), [{ x: 1, y: 0.5 }, { x: 2, y: 0 }]);
+  await write(MAT, [[1, 2, 3], [4, 5, 6]]);
+  assert.deepEqual(await read(MAT), [[1, 2, 3], [4, 5, 6]]);
+  assert.equal(await read(`${MAT}[1,2]`), 6);
+
+  // a whole DB: what a read gives can be written back
+  await write(DB, { Str: 'a,b', Arr: [1, 2, 3, 4, 5], Stamp: '2026-12-27T10:00:00Z', LT: 1.5 });
+  const db = await read(DB);
+  assert.equal(db.Str, 'a,b');
+  assert.deepEqual(db.SA[0], { x: 1, y: 0.5 });
+  assert.ok(Object.hasOwn(db, '__proto__') && Object.getPrototypeOf(db) === Object.prototype);
+  // JSON.parse makes it an own member too
+  const changed = JSON.parse(JSON.stringify(db).replace('"__proto__":0', '"__proto__":7'));
+  assert.notDeepEqual(changed, db);
+  await write(DB, changed);
+  assert.deepEqual(await read(DB), changed);
+
+  // a wrong member: nothing of the structure is written
+  await assert.rejects(write(S, { x: 9, z: 1 }), /"Data_block_1"\.S\.z: no such member/);
+  await assert.rejects(write(S, { x: 9, y: 'text' }), /S\.y: .*nothing written/);
+  await assert.rejects(write(S, 5), /is a structure/);
+  await assert.rejects(write(SA, [{ x: 1 }]), /needs 2 elements, got 1/);
+  await assert.rejects(write('"Data_block_1".Int1', { a: 1 }), /objects are not S7 values/);
+  await assert.rejects(write('MW10:int', { a: 1 }), /objects are not S7 values/);
+  await assert.rejects(write(S, { x: [21], y: 8 }), /S\.x: needs one value/);
+  await assert.rejects(write(DB, { Str: 'x', Arr: [[1, 2], 3, 4, 5] }), /Arr: needs one value/);
+  await assert.rejects(write(DB, { Str: 'x', LT: '1e30' }), /LT: .*out of range/);
+  await assert.rejects(write(DB, { Str: 'x', Real1: '1e400' }), /Real1: .*out of range/);
+  assert.equal(await read(`${DB}.Str`), 'a,b');
+  await write(DB, { LT: 40000000000.5 }); // more than 2^55 ns
+  assert.equal(await read(`${DB}.LT`), 40000000000.5);
+  // a change of another member keeps the LTIME, also with more digits than a number has
+  for (const lt of [86400000000.125, -86400000000.125, '86400000000.123457', '-9223372036854.775808', 0.000001, -0.5]) {
+    await write(DB, { LT: lt });
+    const all = await read(DB);
+    assert.equal(all.LT, lt);
+    all.Str = 'other';
+    await write(DB, all);
+    assert.equal(await read(`${DB}.LT`), lt);
+  }
+  let big = { x: 1 };
+  for (let i = 0; i < 30; i++) big = { a: big, b: big };
+  await assert.rejects(write(S, big), /more than 1000000 elements/);
+  const loop = {};
+  loop.x = loop;
+  await assert.rejects(write(S, loop), /too many levels/);
+  assert.deepEqual(await read(S), { x: 4, y: 1.5 });
+  // only own members, not those of the prototype
+  await write(S, Object.assign(Object.create({ y: 99 }), { x: 5 }));
+  assert.deepEqual(await read(S), { x: 5, y: 1.5 });
+});
+
+// No watch here: its reads would find the lost connection first and hide the case.
+test('S7CommPlus: addresses of an old session after a download', async () => {
+  const addr = fakes.startFakeS7Plus(false, true);
+  const [host, port] = addr.split(':');
+  await load({ protocol: 's7plus', host, port }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'r', type: 's7rs-read', tags: '' },
+  ]);
+  const [S, BIT] = ['"Data_block_1".S', '"Std_DB".Bit'];
+  await ask('w', { payload: { [S]: { x: 5, y: 1.5 } } });
+
+  // the members get other LIDs and the connection is lost: the search of the new
+  // symbol makes a new session, and the known structure must not use the old LIDs
+  fakes.fakeS7PlusDownload(addr);
+  fakes.fakeS7PlusDropConnections(addr);
+  await ask('w', { payload: { [S]: { x: 6, y: 2.5 }, [BIT]: true } });
+  assert.deepEqual((await ask('r', { tags: [S, BIT] })).payload, { [S]: { x: 6, y: 2.5 }, [BIT]: true });
+});
+
 test('S7CommPlus: watch with a PLC subscription (FW V4 fake)', async () => {
   const addr = fakes.startFakeS7Plus(false, true);
   const [host, port] = addr.split(':');
@@ -420,7 +512,7 @@ test('S7comm: s7 alarms keeps an alarm before a restart', async () => {
     const got = { a: [], b: [] };
     ep.bridge.on('alarms', (ev) => got[ev.sub].push(ev.snapshot ? 'list' : ev.alarms.map((x) => `${x.id} ${x.state}`).join()));
     await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'a' });
-    await until(() => got.a.length === 1);
+    await until(() => got.a.length >= 1); // two lists can come before the first check
     fakes.fakeS7AlarmBetweenLists(addr, 0x60000001, restart);
     await ep.bridge.subscribeAlarms({ conn: 'ep', sub: 'b' });
     await sleep(500);

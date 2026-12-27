@@ -4,8 +4,11 @@
 //! - classic absolute syntax (`MW2:int`, `DB1.DBD4:real`, `M10.1`) → byte-area
 //!   access (LID [3, offset, length]), decoded with the classic types;
 //! - symbols (`"DB_Opt".mat[1,2]`, `Test_Int`, or any text with the `sym:`
-//!   prefix) → resolved once per session to LIDs and read with their PLC type.
+//!   prefix) → resolved once per session to LIDs and read with their PLC type;
+//! - a symbol with members (a whole DB, a structure, an array of structures or
+//!   with more dimensions) → all its variables, as nested objects and arrays.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -16,7 +19,8 @@ use serde_json::{json, Value as J};
 
 use s7::{Stats, Val};
 use s7plus::{
-    AreaItem, CertVerify, Client, Error as PErr, ItemAddress, Options, PlcValue, SubOptions, Subscription, TlsOptions, Value as PValue,
+    AreaItem, CertVerify, Client, Error as PErr, Group, ItemAddress, Options, PlcValue, Shape, SubOptions, Subscription, Symbol,
+    TlsOptions, Value as PValue,
 };
 
 use crate::device::{emit_log, AlarmPush, Device, Out, Push};
@@ -26,6 +30,7 @@ use crate::{LogFn, OpenParams, OpenResult, StatusFn};
 enum PTag {
     Abs(s7::Tag, AreaItem),
     Sym(s7plus::Tag),
+    Group(Arc<Group>),
 }
 
 struct Cfg {
@@ -53,6 +58,9 @@ pub struct PlusDev {
     log: Option<LogFn>,
     last_try: Mutex<Option<Instant>>,
     reconnects: AtomicU64,
+    /// Number of the session (each connect gives a new one). The addresses of
+    /// resolved symbols are valid in one session only.
+    session: AtomicU64,
     /// Set by `cancel` (the connection closes): no new sessions.
     cancelled: AtomicBool,
     stats: Stats,
@@ -69,10 +77,21 @@ struct PushSub {
     /// The tag list of the subscription (another list subscribes again).
     tags: Vec<String>,
     sub: Subscription,
-    /// Reference id -> (index in the tag list, tag).
-    refs: HashMap<u32, (usize, PTag)>,
+    /// Reference id -> (index in `items`, part of that tag).
+    refs: HashMap<u32, (usize, usize)>,
+    items: Vec<PushItem>,
     /// Tags that do not resolve: sent with the first poll.
     pending: Vec<(usize, Out)>,
+}
+
+/// A subscribed tag. A symbol with members has one part for each variable: the
+/// PLC sends only the parts that changed.
+struct PushItem {
+    /// Index in the tag list.
+    index: usize,
+    tag: PTag,
+    parts: Vec<Option<Result<PValue, PErr>>>,
+    changed: bool,
 }
 
 /// The certificate check of the open parameters.
@@ -149,15 +168,24 @@ pub fn plc_to_val(v: &PlcValue) -> Val {
         PlcValue::String(s) => Val::Str(s.clone()),
         PlcValue::Bytes(b) => Val::List(b.iter().map(|x| Val::Int(*x as i64)).collect()),
         PlcValue::DateTime(t) => Val::Str(t.rfc3339_nano()),
-        PlcValue::Duration(d) => {
-            if d % 1_000_000 == 0 {
-                Val::Int(d / 1_000_000)
-            } else {
-                Val::Float(*d as f64 / 1e6)
-            }
-        }
+        PlcValue::Duration(d) => ms_val(*d),
         PlcValue::Array(a) => Val::List(a.iter().map(plc_to_val).collect()),
         PlcValue::Raw(x) => Val::Str(x.to_string()),
+    }
+}
+
+/// Nanoseconds as milliseconds: a number, or the exact decimal text when a
+/// number cannot hold all the digits (like a LINT outside ±2^53).
+fn ms_val(ns: i64) -> Val {
+    if ns % 1_000_000 == 0 {
+        return Val::Int(ns / 1_000_000);
+    }
+    let abs = ns.unsigned_abs();
+    let text = format!("{}{}.{:06}", if ns < 0 { "-" } else { "" }, abs / 1_000_000, abs % 1_000_000);
+    let text = text.trim_end_matches('0');
+    match text.parse::<f64>() {
+        Ok(f) if format!("{f}") == text => Val::Float(f),
+        _ => Val::Str(text.to_string()),
     }
 }
 
@@ -193,6 +221,7 @@ impl PlusDev {
             log,
             last_try: Mutex::new(None),
             reconnects: AtomicU64::new(0),
+            session: AtomicU64::new(0),
             cancelled: AtomicBool::new(false),
             stats: Stats::new(),
             push: Mutex::new(HashMap::new()),
@@ -245,9 +274,9 @@ impl PlusDev {
                 let i = c.info();
                 let detail = format!("S7CommPlus V{}{} {}", i.protocol_ver, if i.tls { " TLS" } else { "" }, i.paom().trim());
                 let c = Arc::new(c);
+                self.forget_tags();
+                self.session.fetch_add(1, Ordering::SeqCst);
                 *self.client.lock().unwrap() = Some(c.clone());
-                self.tags.lock().unwrap().clear(); // LIDs may change after a download
-                self.missing.lock().unwrap().clear();
                 self.set_state("connected", detail);
                 Ok(c)
             }
@@ -258,10 +287,49 @@ impl PlusDev {
         }
     }
 
+    /// LIDs can change after a download: resolved symbols end with the session.
+    fn forget_tags(&self) {
+        self.tags.lock().unwrap().clear();
+        self.missing.lock().unwrap().clear();
+    }
+
+    /// `f` for `run`, only while the session is still `session`, that is, the
+    /// one in which the addresses of the request were resolved. Otherwise it
+    /// sets `stale` and sends nothing.
+    fn same_session<'a, T>(
+        &'a self,
+        session: u64,
+        stale: &'a Cell<bool>,
+        f: impl Fn(&Client) -> Result<T, PErr> + 'a,
+    ) -> impl FnMut(&Client) -> Result<T, PErr> + 'a {
+        move |c| {
+            if self.session.load(Ordering::SeqCst) != session {
+                stale.set(true);
+                return Err(PErr::Proto("the connection was lost, the request was not sent".into()));
+            }
+            f(c)
+        }
+    }
+
+    /// Runs `f(session, stale)` again when the session changed before it sent
+    /// something (`stale`).
+    fn retry_stale<T>(&self, f: impl Fn(u64, &Cell<bool>) -> T) -> T {
+        let mut n = 0;
+        loop {
+            let stale = Cell::new(false);
+            let r = f(self.session.load(Ordering::SeqCst), &stale);
+            n += 1;
+            if !stale.get() || n > self.cfg.attempts.max(1) || self.cancelled.load(Ordering::SeqCst) {
+                return r;
+            }
+        }
+    }
+
     fn drop_client(&self, e: &PErr) {
         if let Some(c) = self.client.lock().unwrap().take() {
             let _ = c.close();
         }
+        self.forget_tags();
         self.reconnects.fetch_add(1, Ordering::Relaxed);
         emit_log(&self.log, &self.id, "warn", format!("connection lost: {e}"));
         self.set_state("faulted", e.to_string());
@@ -350,8 +418,9 @@ impl PlusDev {
             Some(t) => t,
             None => {
                 let s = sym.unwrap_or(name);
-                match self.run(|c| c.resolve_tag(s)) {
-                    Ok(t) => PTag::Sym(t),
+                match self.run(|c| c.resolve_symbol(s)) {
+                    Ok(Symbol::Tag(t)) => PTag::Sym(t),
+                    Ok(Symbol::Group(g)) => PTag::Group(Arc::new(g)),
                     Err(e) => {
                         if e.is_not_found() {
                             self.missing.lock().unwrap().insert(name.to_string(), e.to_string());
@@ -422,12 +491,128 @@ fn alarm_ids(v: Option<&J>) -> Result<Vec<u64>, String> {
     }
 }
 
-/// The address of a resolved tag.
-fn tag_address(name: &str, pt: &PTag) -> Result<ItemAddress, String> {
+/// The addresses of a resolved tag (one for each variable of a group).
+fn tag_addresses(name: &str, pt: &PTag) -> Result<Vec<ItemAddress>, String> {
     match pt {
-        PTag::Abs(_, it) => s7plus::area_address(it).map_err(|e| format!("{name}: {e}")),
-        PTag::Sym(s) => Ok(s.addr.clone()),
+        PTag::Abs(_, it) => s7plus::area_address(it).map(|a| vec![a]).map_err(|e| format!("{name}: {e}")),
+        PTag::Sym(s) => Ok(vec![s.addr.clone()]),
+        PTag::Group(g) => Ok(g.tags.iter().map(|t| t.addr.clone()).collect()),
     }
+}
+
+/// The values of a tag (the parts are in the order of `tag_addresses`) -> Out.
+/// The second value is the tag with learned DTL timestamps, see `decode_out`.
+fn decode_parts(name: &str, pt: &PTag, parts: &[Result<&PValue, &PErr>]) -> (Out, Option<PTag>) {
+    let PTag::Group(g) = pt else {
+        return match parts.first() {
+            Some(Ok(v)) => decode_out(name, pt, v),
+            Some(Err(e)) => (Out::bad(format!("{name}: {e}")), None),
+            None => (Out::bad(format!("{name}: no data")), None),
+        };
+    };
+    let mut vals = Vec::with_capacity(parts.len());
+    let mut learned: Option<Group> = None;
+    let mut bad: Option<String> = None;
+    let mut bad_n = 0;
+    for (i, (t, p)) in g.tags.iter().zip(parts).enumerate() {
+        let r = match p {
+            Ok(v) => s7plus::decode_plc_ts(t, v).map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        match r {
+            Ok((v, ts)) => {
+                if let Some(ts) = ts.filter(|ts| *ts != t.packed_ts) {
+                    learned.get_or_insert_with(|| g.as_ref().clone()).tags[i].packed_ts = ts;
+                }
+                vals.push(plc_to_val(&v));
+            }
+            Err(e) => {
+                bad_n += 1;
+                bad.get_or_insert_with(|| format!("{}: {e}", t.name));
+                vals.push(Val::Null);
+            }
+        }
+    }
+    let learned = learned.map(|g| PTag::Group(Arc::new(g)));
+    if let Some(b) = bad {
+        let more = if bad_n > 1 { format!(" (and {} more)", bad_n - 1) } else { String::new() };
+        return (Out::bad(format!("{b}{more}")), learned);
+    }
+    let v = build(&g.shape, &mut vals);
+    let raw = v.to_json().into_bytes();
+    (Out { val: Some(v), err: None, raw }, learned)
+}
+
+/// Nests the values of the variables like the PLC data.
+fn build(s: &Shape, vals: &mut [Val]) -> Val {
+    match s {
+        Shape::Leaf(i) => std::mem::replace(&mut vals[*i], Val::Null),
+        Shape::Struct(m) => Val::Obj(m.iter().map(|(k, s)| (k.clone(), build(s, vals))).collect()),
+        Shape::Array(a) => Val::List(a.iter().map(|s| build(s, vals)).collect()),
+    }
+}
+
+/// The variables to write for `v`: a structure takes an object with some or
+/// all of its members, an array all its elements.
+fn flatten<'a>(s: &Shape, v: &'a Val, name: &str, out: &mut Vec<(usize, &'a Val)>) -> Result<(), String> {
+    match (s, v) {
+        (Shape::Leaf(i), v) => out.push((*i, v)),
+        (Shape::Struct(m), Val::Obj(o)) => {
+            for (k, x) in o {
+                let full = format!("{name}.{k}");
+                let (_, s) = m.iter().find(|(n, _)| n == k).ok_or_else(|| format!("{full}: no such member"))?;
+                flatten(s, x, &full, out)?;
+            }
+        }
+        (Shape::Struct(_), _) => return Err(format!("{name}: is a structure, write an object with its members")),
+        (Shape::Array(a), Val::List(l)) if a.len() == l.len() => {
+            for (i, (s, x)) in a.iter().zip(l).enumerate() {
+                flatten(s, x, &format!("{name}, element {i}"), out)?;
+            }
+        }
+        (Shape::Array(a), Val::List(l)) => return Err(format!("{name}: needs {} elements, got {}", a.len(), l.len())),
+        (Shape::Array(a), _) => return Err(format!("{name}: is an array, write an array with {} elements", a.len())),
+    }
+    Ok(())
+}
+
+/// A list where one value goes: its text form ("1,2") can be a valid value.
+fn no_list(v: &Val) -> Result<(), String> {
+    if matches!(v, Val::List(_)) {
+        return Err("needs one value, not an array".into());
+    }
+    Ok(())
+}
+
+/// A JS value -> the wire value of a symbolic tag.
+fn encode_sym(t: &s7plus::Tag, v: &Val) -> Result<PValue, String> {
+    match v {
+        Val::List(l) if t.array => {
+            l.iter().try_for_each(no_list)?;
+            let texts = l.iter().map(|x| x.to_text()).collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
+            s7plus::encode_plc_items(t, &texts.iter().map(|x| x.as_str()).collect::<Vec<_>>())
+        }
+        _ => s7plus::encode_plc(t, &v.to_text().map_err(|e| e.to_string())?),
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// The (tag, wire value) pairs to write `v` to a symbol with members. All are
+/// checked before the first one goes to the PLC.
+fn encode_group(g: &Group, v: &Val, name: &str) -> Result<Vec<(s7plus::Tag, PValue)>, String> {
+    let mut leaves = Vec::new();
+    flatten(&g.shape, v, name, &mut leaves)?;
+    if leaves.is_empty() {
+        return Err(format!("{name}: no member to write"));
+    }
+    leaves
+        .into_iter()
+        .map(|(i, x)| {
+            let t = &g.tags[i];
+            let one = if t.array { Ok(()) } else { no_list(x) };
+            one.and_then(|()| encode_sym(t, x)).map(|w| (t.clone(), w)).map_err(|e| format!("{}: {e} (nothing written to {name})", t.name))
+        })
+        .collect()
 }
 
 /// A PLC value (read or notification) -> Out. A DTL tag can learn its
@@ -460,76 +645,80 @@ fn decode_out(name: &str, pt: &PTag, v: &PValue) -> (Out, Option<PTag>) {
             }
             Err(e) => (Out::bad(format!("{name}: {e}")), None),
         },
+        PTag::Group(_) => (Out::bad(format!("{name}: has members")), None), // see decode_parts
     }
 }
 
 impl PlusDev {
+    fn is_current(&self, c: &Arc<Client>) -> bool {
+        self.client.lock().unwrap().as_ref().is_some_and(|x| Arc::ptr_eq(x, c))
+    }
+
     /// Creates the PLC subscription of `sub` on the current session.
     fn push_create(&self, c: &Arc<Client>, tags: &[String], cycle_ms: u32) -> Result<PushSub, PErr> {
         let mut addrs = Vec::new();
         let mut refs = HashMap::new();
         let mut pending = Vec::new();
+        let mut items = Vec::new();
         for (i, t) in tags.iter().enumerate() {
-            match self.resolve(t).and_then(|pt| tag_address(t, &pt).map(|a| (pt, a))) {
+            match self.resolve(t).and_then(|pt| tag_addresses(t, &pt).map(|a| (pt, a))) {
                 Ok((pt, a)) => {
-                    addrs.push(a);
-                    refs.insert(addrs.len() as u32, (i, pt)); // reference ids are 1..n in address order
+                    let parts = a.iter().map(|_| None).collect();
+                    for (k, a) in a.into_iter().enumerate() {
+                        addrs.push(a);
+                        refs.insert(addrs.len() as u32, (items.len(), k)); // reference ids are 1..n in address order
+                    }
+                    items.push(PushItem { index: i, tag: pt, parts, changed: false });
                 }
                 Err(e) => pending.push((i, Out::bad(e))),
             }
+        }
+        if !self.is_current(c) {
+            return Err(PErr::Timeout); // the caller waits for the new session
         }
         if addrs.is_empty() {
             return Err(PErr::Proto("no tag to subscribe".into()));
         }
         let sub = c.subscribe(&addrs, SubOptions { cycle_ms, name: "node-red-s7rs".into(), ..Default::default() })?;
-        Ok(PushSub { client: c.clone(), tags: tags.to_vec(), sub, refs, pending })
+        Ok(PushSub { client: c.clone(), tags: tags.to_vec(), sub, refs, items, pending })
     }
 }
 
-impl Device for PlusDev {
-    fn read(&self, tags: &[String]) -> (Vec<Out>, Option<String>) {
+impl PlusDev {
+    fn read_in(&self, tags: &[String], session: u64, stale: &Cell<bool>) -> (Vec<Out>, Option<String>) {
         let mut out: Vec<Out> = tags.iter().map(|_| Out::default()).collect();
         // absolute and symbolic tags go in the same GetMultiVariables request(s)
         let mut addrs = Vec::new();
-        let mut kinds: Vec<(usize, PTag)> = Vec::new();
+        let mut kinds: Vec<(usize, PTag, std::ops::Range<usize>)> = Vec::new();
         for (i, t) in tags.iter().enumerate() {
-            match self.resolve(t) {
-                Ok(pt) => {
-                    let a = match &pt {
-                        PTag::Abs(_, it) => s7plus::area_address(it),
-                        PTag::Sym(s) => Ok(s.addr.clone()),
-                    };
-                    match a {
-                        Ok(a) => {
-                            addrs.push(a);
-                            kinds.push((i, pt));
-                        }
-                        Err(e) => out[i] = Out::bad(format!("{t}: {e}")),
-                    }
+            match self.resolve(t).and_then(|pt| tag_addresses(t, &pt).map(|a| (pt, a))) {
+                Ok((pt, a)) => {
+                    let start = addrs.len();
+                    addrs.extend(a);
+                    kinds.push((i, pt, start..addrs.len()));
                 }
                 Err(e) => out[i] = Out::bad(e),
             }
         }
-        if addrs.is_empty() {
+        if kinds.is_empty() {
             return (out, None);
         }
-        let (vals, errs) = match self.run(|c| c.read(&addrs)) {
-            Ok(r) => r,
-            Err(e) => {
-                for (i, _) in &kinds {
-                    out[*i] = Out::bad(e.to_string());
+        let (vals, errs) =
+            match self.run(self.same_session(session, stale, |c| if addrs.is_empty() { Ok(Default::default()) } else { c.read(&addrs) })) {
+                Ok(r) => r,
+                Err(e) => {
+                    for (i, ..) in &kinds {
+                        out[*i] = Out::bad(e.to_string());
+                    }
+                    return (out, Some(e.to_string()));
                 }
-                return (out, Some(e.to_string()));
-            }
-        };
+            };
         let mut learned = Vec::new();
-        for (k, (i, pt)) in kinds.iter().enumerate() {
+        let errs: Vec<Option<PErr>> = errs.into_iter().map(|e| (e != 0).then_some(PErr::Item(e))).collect();
+        for (i, pt, range) in &kinds {
             let i = *i;
-            if errs[k] != 0 {
-                out[i] = Out::bad(format!("{}: {}", tags[i], PErr::Item(errs[k])));
-                continue;
-            }
-            let (o, l) = decode_out(&tags[i], pt, &vals[k]);
+            let parts: Vec<_> = range.clone().map(|k| errs[k].as_ref().map_or(Ok(&vals[k]), Err)).collect();
+            let (o, l) = decode_parts(&tags[i], pt, &parts);
             out[i] = o;
             if let Some(l) = l {
                 learned.push((tags[i].clone(), l));
@@ -541,10 +730,10 @@ impl Device for PlusDev {
         (out, None)
     }
 
-    fn write(&self, items: &[(String, Val)]) -> Result<Vec<Option<String>>, String> {
+    fn write_in(&self, items: &[(String, Val)], session: u64, stale: &Cell<bool>) -> Result<Vec<Option<String>>, String> {
         let mut out: Vec<Option<String>> = vec![None; items.len()];
         let (mut abs, mut abs_d, mut abs_i) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut sym, mut sym_t, mut sym_i) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut sym, mut sym_v, mut sym_i) = (Vec::new(), Vec::new(), Vec::new());
         for (i, (name, v)) in items.iter().enumerate() {
             match self.resolve(name) {
                 Ok(PTag::Abs(tag, it)) => match tag.value_from(v) {
@@ -555,19 +744,29 @@ impl Device for PlusDev {
                     }
                     Err(e) => out[i] = Some(format!("{name}: {e}")),
                 },
-                Ok(PTag::Sym(s)) => match v.to_text() {
-                    Ok(t) => {
+                Ok(PTag::Sym(s)) => match encode_sym(&s, v) {
+                    Ok(w) => {
                         sym.push(s);
-                        sym_t.push(t);
+                        sym_v.push(w);
                         sym_i.push(i);
                     }
                     Err(e) => out[i] = Some(format!("{name}: {e}")),
+                },
+                Ok(PTag::Group(g)) => match encode_group(&g, v, name) {
+                    Ok(l) => {
+                        for (t, w) in l {
+                            sym.push(t);
+                            sym_v.push(w);
+                            sym_i.push(i);
+                        }
+                    }
+                    Err(e) => out[i] = Some(e),
                 },
                 Err(e) => out[i] = Some(e),
             }
         }
         if !abs.is_empty() {
-            let errs = self.run_once(|c| c.write_items(&abs, &abs_d))?;
+            let errs = self.run_once(self.same_session(session, stale, |c| c.write_items(&abs, &abs_d)))?;
             for (k, e) in errs.into_iter().enumerate() {
                 if let Some(e) = e {
                     out[abs_i[k]] = Some(format!("{}: {e}", items[abs_i[k]].0));
@@ -575,15 +774,35 @@ impl Device for PlusDev {
             }
         }
         if !sym.is_empty() {
-            let texts: Vec<&str> = sym_t.iter().map(|s| s.as_str()).collect();
-            let errs = self.run_once(|c| c.write_tags(&sym, &texts))?;
+            let errs = self.run_once(self.same_session(session, stale, |c| c.write_tag_values(&sym, &sym_v)));
+            if !abs.is_empty() {
+                stale.set(false); // the absolute tags are written: do not send them again
+            }
+            let errs = errs?;
             for (k, e) in errs.into_iter().enumerate() {
                 if let Some(e) = e {
-                    out[sym_i[k]] = Some(format!("{}: {e}", items[sym_i[k]].0));
+                    let (name, member) = (&items[sym_i[k]].0, &sym[k].name);
+                    let whole = name.strip_prefix("sym:").unwrap_or(name) == member;
+                    let text = if whole { format!("{name}: {e}") } else { format!("{member}: {e}") };
+                    // a structure: the other members are written
+                    match &mut out[sym_i[k]] {
+                        Some(o) => *o = format!("{o}; {text}"),
+                        o => *o = Some(text),
+                    }
                 }
             }
         }
         Ok(out)
+    }
+}
+
+impl Device for PlusDev {
+    fn read(&self, tags: &[String]) -> (Vec<Out>, Option<String>) {
+        self.retry_stale(|session, stale| self.read_in(tags, session, stale))
+    }
+
+    fn write(&self, items: &[(String, Val)]) -> Result<Vec<Option<String>>, String> {
+        self.retry_stale(|session, stale| self.write_in(items, session, stale))
     }
 
     fn check_tag(&self, tag: &str) -> Option<String> {
@@ -840,7 +1059,9 @@ impl Device for PlusDev {
                 }
                 Err(e) if transport(&e) => {
                     drop(map);
-                    self.drop_client(&e);
+                    if self.is_current(&c) {
+                        self.drop_client(&e);
+                    }
                     return Ok(Push::Down);
                 }
                 Err(e) => {
@@ -856,19 +1077,25 @@ impl Device for PlusDev {
         match p.sub.next(&c, wait) {
             Ok(n) => {
                 ts = n.timestamp.map(|t| t.rfc3339_nano());
-                for (r, v) in &n.values {
-                    if let Some((i, pt)) = p.refs.get_mut(r).filter(|(i, _)| *i < tags.len()) {
-                        let (o, l) = decode_out(&tags[*i], pt, v);
-                        if let Some(l) = l {
-                            learned.push((tags[*i].clone(), l.clone()));
-                            *pt = l;
-                        }
-                        out.push((*i, o));
+                let mut set = |r: &u32, v: Result<PValue, PErr>| {
+                    if let Some((i, k)) = p.refs.get(r) {
+                        p.items[*i].parts[*k] = Some(v);
+                        p.items[*i].changed = true;
                     }
-                }
-                for (r, e) in &n.item_errors {
-                    if let Some((i, _)) = p.refs.get(r).filter(|(i, _)| *i < tags.len()) {
-                        out.push((*i, Out::bad(format!("{}: {}", tags[*i], PErr::Item(*e as u64)))));
+                };
+                n.values.iter().for_each(|(r, v)| set(r, Ok(v.clone())));
+                n.item_errors.iter().for_each(|(r, e)| set(r, Err(PErr::Item(*e as u64))));
+                for it in p.items.iter_mut().filter(|it| it.changed) {
+                    // a symbol with members goes out when every variable came once
+                    let Some(parts) = it.parts.iter().map(|p| p.as_ref().map(|r| r.as_ref())).collect::<Option<Vec<_>>>() else {
+                        continue;
+                    };
+                    let (o, l) = decode_parts(&tags[it.index], &it.tag, &parts);
+                    out.push((it.index, o));
+                    it.changed = false;
+                    if let Some(l) = l {
+                        learned.push((tags[it.index].clone(), l.clone()));
+                        it.tag = l;
                     }
                 }
             }

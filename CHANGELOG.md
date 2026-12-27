@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- S7CommPlus: `s7 read`, `s7 watch` and `s7 write` with a structure (`"DB".st`), a whole DB
+  (`"DB"`), an array of structures and an array with more dimensions. The value is an object (or
+  nested arrays). A write can have only some members of a structure. Before, these symbols gave the
+  error "is a struct, give a member", "is a DB, give a member" or "needs an index".
+- Rust crate `s7plus`: `Client::resolve_symbol`, module `tree` (`Symbol`, `Group`, `Shape`) and
+  `encode_plc_items`. Rust crate `s7`: `Val::Obj`.
 - `s7 info` with S7comm: action `diagnostics` (LEDs, cycle time of OB1, protection level, position
   of the mode selector, memory) and action `diagBuffer {count}` (the last entries of the diagnostic
   buffer of an S7-300/400, with a text for the common events, for example why the CPU is in STOP).
@@ -17,6 +23,28 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- S7CommPlus symbols: a write of a `DTL`, `DATE`, `LDT` or `DATE_AND_TIME` takes a `Date` and an ISO
+  text with `Z` or an offset (`+01:00`), also the text that a read gives. Before, it gave "bad
+  date/time". The time is written as UTC.
+- S7CommPlus symbols: an element of an array of `DTL` (`"DB".stamps[1]`) can be read and written, and
+  `browse` gives its address. Before, the read used a wrong address, failed with "short buffer" and
+  closed the connection.
+- S7CommPlus symbols: a `STRING` or `WSTRING` that is a member of a structure can be written. Before,
+  the maximum length was wrong (two more) and the PLC refused the write.
+- S7CommPlus symbols: a whole array of `STRING`, `WSTRING` or `DTL` can be read and written, a
+  `CHAR` array can have a comma, and an `LTIME` or `LTOD` can have a fraction of a millisecond.
+
+- S7CommPlus: when the connection is lost while the node looks for the symbols of a request, the
+  request uses the addresses of the new session. Before, a symbol that was already known could keep
+  its old address, and after a download this address can be another variable.
+- S7CommPlus symbols: a write of a `LINT` or `LTIME` (ns) of 2^55 (36028797018963968) or more, or of
+  -2^55 or less, sent a wrong value to the PLC. Now it is correct in the full 64-bit range (tested
+  with an S7-1500 in PLCSIM Advanced).
+- S7CommPlus symbols: an `LTIME` or `LTOD` with a fraction of a millisecond has all its digits. When a
+  JavaScript number cannot hold them (more than about 100 days with ns), the value is a string, as
+  for a large `LINT`. Before, the last digits could change.
+- S7CommPlus symbols: a `TIME`, `LTIME` or `LTOD` outside the 64-bit range and a number too large for a
+  `REAL` or `LREAL` give an error. Before, the maximum duration or infinity was written.
 - `s7 alarms` with an S7-400 (S7comm): the messages of `ALARM` (SFB 33) arrive. Before, only the
   alarm list showed them, because this block uses its own message type.
 

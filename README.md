@@ -154,6 +154,7 @@ This map shows each protocol function and where it is available. It is strict: a
 | Write | SetMultiVariables 0x0542, symbolic and absolute addresses | ✅ | `s7 write` |
 | Absolute areas | I, Q, M, DB, timers and counters | ✅ | all |
 | Type information, DB list, browse | Explore 0x04BB, type info cache | ✅ | `s7 info`: `dbs`, `browse`; symbol resolution in all nodes |
+| Structures, whole DBs, arrays of structures and with more dimensions | type information, one item for each variable in GetMultiVariables, SetMultiVariables and subscriptions | ✅ | `s7 read`, `s7 write`, `s7 watch` |
 | Symbol to absolute address | from the type information (non-optimized DBs) | ✅ | used inside the nodes |
 | CPU operating state | read of the PLC program object | ✅ | `s7 info`: `cpuState` |
 | Communication limits | read of the PLC limit attributes | ✅ | `s7 info`: `limits`, `info` |
@@ -246,6 +247,21 @@ Without a type, the size gives one: `X` bool, `B` byte, `W` word, `D` dword.
 `"DB_Data".st.x`, PLC tag names (`Motor_On`), or any name with the `sym:` prefix. Use
 `s7 info` → `browse` to list all symbols. Symbols and absolute addresses mix in one request.
 
+**Structures and whole DBs** (S7CommPlus only): a symbol without the last member gives an object:
+`"DB_Data"` (the whole DB), `"DB_Data".st`, `"DB_Data".list` (array of structures: an array of
+objects), `"DB_Data".list[2]`, `"DB_Data".mat` (more dimensions: nested arrays).
+
+- `s7 write` takes the same object. A structure can have only some of its members: the others keep
+  their value. An array needs all its elements. A wrong member or value is an error, and nothing of
+  that structure goes to the PLC.
+- If the PLC refuses one variable of a write, the others are written. The error names the refused ones.
+- The addon reads and writes each variable in the structure. One read or write can need more than
+  one request, so the PLC program can change values in between: do not use it when all values must
+  come from the same PLC cycle.
+- If the PLC refuses one variable of the structure, the whole tag is bad and the error names the
+  variable. The limit is 10000 variables (an array of simple values is one variable).
+- `s7 watch` sends the complete object when one of its members changes.
+
 ## Values
 
 | PLC type | JavaScript |
@@ -256,7 +272,9 @@ Without a type, the size gives one: `X` bool, `B` byte, `W` word, `D` dword.
 | STRING, WSTRING, CHAR | string |
 | DT, DTL, DATE, LDT and the `z` (UTC) variants | ISO 8601 string |
 | TIME, LTIME, TOD (S7comm) | number: TIME in ms, LTIME in ns, TOD in ms of the day |
+| TIME, LTIME, TOD, LTOD (S7CommPlus) | number of ms, with a fraction; a string when a number cannot hold all the digits |
 | arrays (`[n]`) | array |
+| structures, whole DBs (S7CommPlus) | object |
 
 For writes, the node also accepts `Date`, `BigInt`, `Buffer` (for byte arrays) and numeric strings.
 

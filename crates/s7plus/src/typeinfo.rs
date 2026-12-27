@@ -30,7 +30,7 @@ pub const OI_FB_SFB: u8 = 15;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct OffsetInfo {
     pub kind: u8,
-    /// Strings: max length; arrays: element info.
+    /// Strings: max length (see `string_max`); arrays: element info.
     pub info1: u16,
     /// Strings: max length + 2.
     pub info2: u16,
@@ -80,6 +80,16 @@ impl OffsetInfo {
     /// True for a multi-dimensional array.
     pub fn is_mdim(&self) -> bool {
         matches!(self.kind, OI_STRUCT_ELEM_ARRM | OI_ARRAY_MDIM | OI_STRUCT_ELEM_STR_AM | OI_STRUCT_MDIM)
+    }
+
+    /// Max length of a String/WString. The PLC gives this length and the size (two
+    /// more); a member of a structure has them in the other order (S7-1500 FW
+    /// V3.0/S4.1).
+    pub fn string_max(&self) -> u16 {
+        if self.info2 == 0 {
+            return self.info1;
+        }
+        self.info1.min(self.info2)
     }
 
     /// Number of used dimensions of a multi-dimensional array.

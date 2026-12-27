@@ -224,8 +224,8 @@ pub(crate) fn elem_size(v: &Vartype) -> u32 {
         SDT_DATE_AND_TIME | SDT_LREAL | SDT_ULINT | SDT_LINT | SDT_LWORD | SDT_LTIME | SDT_LTOD | SDT_LDT => 8,
         SDT_ANY | SDT_REMOTE => 10,
         SDT_DTL => 12,
-        SDT_STRING => v.offset.info1 as u32 + 2,
-        SDT_WSTRING => (v.offset.info1 as u32 + 2) * 2,
+        SDT_STRING => v.offset.string_max() as u32 + 2,
+        SDT_WSTRING => (v.offset.string_max() as u32 + 2) * 2,
         t if (144..=164).contains(&t) => 2,
         _ => 0,
     }

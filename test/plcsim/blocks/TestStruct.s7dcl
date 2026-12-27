@@ -1,0 +1,42 @@
+﻿{
+    S7_Optimized := "TRUE";
+    S7_StandardRetain := "FALSE";
+    S7_Version := "0.1"
+}
+DATA_BLOCK TestStruct
+    VAR
+        motor : Struct
+            speed : Real;
+            run : Bool;
+            name : String[16];
+            alias : Array[0..1] of String[6];
+            limits : Struct
+                lo : Int;
+                hi : Int;
+            END_STRUCT;
+        END_STRUCT;
+        recipe : Array[1..3] of Struct
+            qty : DInt;
+            label : WString[10];
+            steps : Array[0..2] of Int;
+        END_STRUCT;
+        matrix : Array[0..1, 1..3] of Int;
+        flags : Array[0..1, 0..2] of Bool;
+        cube : Array[0..1, 0..1, 0..2] of Real;
+        names : Array[1..3] of String[8];
+        stamps : Array[0..1] of DTL;
+        stamp : DTL;
+        chars : Array[0..2] of Char;
+        lt : LTime;
+        grid : Array[0..1, 0..1] of Struct
+            a : Int;
+            b : Bool;
+        END_STRUCT;
+    END_VAR
+
+    motor.speed := 12.5;
+    motor.name := 'pump';
+    motor.limits.hi := 100;
+    matrix[1, 3] := 13;
+
+END_DATA_BLOCK
