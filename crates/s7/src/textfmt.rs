@@ -429,10 +429,7 @@ pub fn parse_duration(orig: &str) -> Result<i64> {
                 return Err(bad());
             }
         }
-        d += v;
-        if d > 1u64 << 63 {
-            return Err(bad());
-        }
+        d = d.checked_add(v).filter(|d| *d <= 1u64 << 63).ok_or_else(bad)?;
     }
     if neg {
         return Ok((d as i128).wrapping_neg() as i64);

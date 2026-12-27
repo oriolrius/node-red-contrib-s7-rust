@@ -15,6 +15,8 @@ use crate::types_ext;
 pub enum Type {
     Bool,
     Byte,
+    /// SINT, 8 bits with sign (S7-1200/1500)
+    SInt,
     Char,
     Word,
     Int,
@@ -61,9 +63,10 @@ pub enum Type {
     WString,
 }
 
-pub const ALL_TYPES: [Type; 29] = [
+pub const ALL_TYPES: [Type; 30] = [
     Type::Bool,
     Type::Byte,
+    Type::SInt,
     Type::Char,
     Type::Word,
     Type::Int,
@@ -99,6 +102,7 @@ impl Type {
         match self {
             Type::Bool => "bool",
             Type::Byte => "byte",
+            Type::SInt => "sint",
             Type::Char => "char",
             Type::Word => "word",
             Type::Int => "int",
@@ -141,7 +145,7 @@ impl Type {
             return n;
         }
         match self {
-            Type::Bool | Type::Byte | Type::Char => 1,
+            Type::Bool | Type::Byte | Type::SInt | Type::Char => 1,
             Type::Word | Type::Int | Type::S5Time | Type::Counter | Type::BCD => 2,
             Type::DWord | Type::DInt | Type::Real | Type::LBCD => 4,
             Type::LWord | Type::LInt | Type::LReal | Type::DT => 8,
@@ -201,6 +205,29 @@ pub(crate) fn bcd16(v: u16) -> u32 {
     (v >> 12 & 0xf) as u32 * 1000 + (v >> 8 & 0xf) as u32 * 100 + (v >> 4 & 0xf) as u32 * 10 + (v & 0xf) as u32
 }
 
+/// CHAR and STRING are Latin-1 (ISO 8859-1).
+fn latin1(b: &[u8]) -> String {
+    b.iter().map(|&c| char::from(c)).collect()
+}
+
+fn to_latin1(c: char) -> Result<u8> {
+    u8::try_from(c).map_err(|_| local(format!("{c:?} is not a Latin-1 character (use WSTRING or WCHAR)")))
+}
+
+/// Encodes a duration (ns) as S5TIME with the finest time base that holds it:
+/// 10 ms to 2 h 46 min 30 s; the rest of a division is cut off.
+fn ms_to_s5time(ns: i64) -> Result<u16> {
+    let ms = ns / textfmt::MILLISECOND;
+    let base = [(0, 10), (1, 100), (2, 1000), (3, 10_000)].into_iter().find(|(_, unit)| ms / unit <= 999);
+    match base {
+        Some((tb, unit)) if (0..=9990 * textfmt::SECOND).contains(&ns) => {
+            let n = (ms / unit) as u16;
+            Ok(tb << 12 | (n / 100) << 8 | (n / 10 % 10) << 4 | (n % 10))
+        }
+        _ => Err(local("S5TIME out of range (0 to 9990 s)")),
+    }
+}
+
 /// Decodes an S5TIME word: bits 12-13 = time base (10 ms, 100 ms, 1 s, 10 s),
 /// bits 0-11 = 3 BCD digits.
 pub fn s5time_to_ms(b: &[u8]) -> Result<i64> {
@@ -236,7 +263,8 @@ pub fn decode(t: Type, b: &[u8]) -> Result<String> {
     Ok(match t {
         Type::Bool => (b[0] & 1 == 1).to_string(),
         Type::Byte => format!("{} (0x{:02x})", b[0], b[0]),
-        Type::Char => textfmt::quote(&b[..1]),
+        Type::SInt => (b[0] as i8).to_string(),
+        Type::Char => textfmt::quote(latin1(&b[..1]).as_bytes()),
         Type::Word => {
             let v = be16(b);
             format!("{v} (0x{v:04x})")
@@ -256,7 +284,7 @@ pub fn decode(t: Type, b: &[u8]) -> Result<String> {
                 return Err(local("string too short"));
             }
             let n = (b[1] as usize).min(b.len() - 2);
-            textfmt::quote(&b[2..2 + n])
+            textfmt::quote(latin1(&b[2..2 + n]).as_bytes())
         }
         Type::DT => textfmt::fmt_ms_layout(&dt_time(b, Zone::Local)),
         Type::S5Time => format!("{} ms", s5time_to_ms(b)?),
@@ -271,7 +299,12 @@ pub fn decode(t: Type, b: &[u8]) -> Result<String> {
 
 /// Turns a text value into bytes for writing.
 pub fn encode(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
-    let s = s.trim();
+    // a space is a part of a text
+    let s = match t {
+        Type::String | Type::WString => s,
+        Type::Char | Type::WChar if s.chars().count() == 1 => s,
+        _ => s.trim(),
+    };
     if types_ext::is_ext(t) {
         return types_ext::encode_ext(t, s, str_len);
     }
@@ -282,12 +315,15 @@ pub fn encode(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
                 b[0] = 1;
             }
         }
-        Type::Byte | Type::Char => {
-            if t == Type::Char && s.len() == 1 {
-                b[0] = s.as_bytes()[0];
-            } else {
-                b[0] = textfmt::parse_uint(s, 8)? as u8;
-            }
+        Type::Byte => b[0] = textfmt::parse_uint(s, 8)? as u8,
+        Type::SInt => b[0] = textfmt::parse_int(s, 8)? as i8 as u8,
+        Type::Char => {
+            // one character, or its code ("65")
+            let mut c = s.chars();
+            b[0] = match (c.next(), c.next()) {
+                (Some(c), None) => to_latin1(c)?,
+                _ => textfmt::parse_uint(s, 8)? as u8,
+            };
         }
         Type::Word => b.copy_from_slice(&(textfmt::parse_uint(s, 16)? as u16).to_be_bytes()),
         Type::Int => b.copy_from_slice(&(textfmt::parse_int(s, 16)? as i16).to_be_bytes()),
@@ -298,17 +334,19 @@ pub fn encode(t: Type, s: &str, str_len: usize) -> Result<Vec<u8>> {
         Type::LInt => b.copy_from_slice(&textfmt::parse_int(s, 64)?.to_be_bytes()),
         Type::LReal => b.copy_from_slice(&textfmt::parse_float(s, 64)?.to_bits().to_be_bytes()),
         Type::String => {
-            if s.len() > str_len {
+            let c = s.chars().map(to_latin1).collect::<Result<Vec<u8>>>()?;
+            if c.len() > str_len {
                 return Err(local(format!("string longer than {str_len}")));
             }
             b[0] = str_len as u8;
-            b[1] = s.len() as u8;
-            b[2..2 + s.len()].copy_from_slice(s.as_bytes());
+            b[1] = c.len() as u8;
+            b[2..2 + c.len()].copy_from_slice(&c);
         }
         Type::DT => {
             let tm = textfmt::parse_time_text(s, Zone::Local)?;
             put_dt(&mut b, &Zone::Local.convert(&tm));
         }
+        Type::S5Time => b.copy_from_slice(&ms_to_s5time(types_ext::parse_dur_text(s, textfmt::MILLISECOND)?)?.to_be_bytes()),
         Type::Counter | Type::BCD => {
             let v = textfmt::parse_dec_i64(s).filter(|v| (0..=9999).contains(v)).ok_or_else(|| local("BCD value must be 0-9999"))?;
             let x = ((v / 1000) << 12 | (v / 100 % 10) << 8 | (v / 10 % 10) << 4 | (v % 10)) as u16;
@@ -354,7 +392,8 @@ pub fn native(t: Type, b: &[u8]) -> Result<Native> {
     Ok(match t {
         Type::Bool => Native::Bool(b[0] & 1 == 1),
         Type::Byte => Native::U8(b[0]),
-        Type::Char => Native::Str(String::from_utf8_lossy(&b[..1]).into_owned()),
+        Type::SInt => Native::I16((b[0] as i8).into()),
+        Type::Char => Native::Str(latin1(&b[..1])),
         Type::Word => Native::U16(be16(b)),
         Type::Int => Native::I16(be16(b) as i16),
         Type::DWord => Native::U32(be32(b)),
@@ -374,7 +413,7 @@ pub fn native(t: Type, b: &[u8]) -> Result<Native> {
                 return Err(local("string too short"));
             }
             let n = (b[1] as usize).min(b.len() - 2);
-            Native::Str(String::from_utf8_lossy(&b[2..2 + n]).into_owned())
+            Native::Str(latin1(&b[2..2 + n]))
         }
         Type::DT => {
             // formatted with ms precision and parsed back: same wall clock, ms resolution

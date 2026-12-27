@@ -23,6 +23,64 @@ fn open(addr: &str, cpu: &str) -> Endpoint {
     Endpoint::open("c1", &cfg, &Log::discard()).unwrap().0
 }
 
+/// An item that passes the end of the 24-bit addresses is refused: its last part
+/// does not go to the start of the DB.
+#[test]
+fn item_after_the_last_address() {
+    use crate::wire::{Item, AREA_DB};
+    let f = FakeCpu::new(240);
+    let c = crate::client::Client::new(super::opts(&f.start()));
+    let it = Item::bytes(AREA_DB, 1, 0x1F_FF00, 300);
+    assert!(c.run(|cn| cn.write(&[it], &[vec![7u8; 300]])).unwrap_err().to_string().contains("out of range"));
+    assert!(c.run(|cn| cn.read(&[it])).unwrap_err().to_string().contains("out of range"));
+    let first = c.run(|cn| cn.read(&[Item::bytes(AREA_DB, 1, 0, 50)])).unwrap();
+    assert_eq!(first[0].as_ref().unwrap(), &vec![0u8; 50]);
+}
+
+/// The last item of a request has no fill byte: 213 bytes fit in a PDU of 241.
+#[test]
+fn odd_item_that_fills_the_pdu() {
+    use crate::wire::{Item, AREA_DB};
+    let f = FakeCpu::new(241);
+    let c = crate::client::Client::new(super::opts(&f.start()));
+    let items = [
+        Item::bytes(AREA_DB, 1, 0, 256),
+        Item::bytes(AREA_DB, 1, 300, 213),
+        Item::bytes(AREA_DB, 1, 600, 3),
+        Item::bytes(AREA_DB, 1, 610, 2),
+    ];
+    let values: Vec<Vec<u8>> = items.iter().zip(1..).map(|(i, v)| vec![v; i.size()]).collect();
+    let errs = c.run(|cn| cn.write(&items, &values)).unwrap();
+    assert!(errs.iter().all(Option::is_none), "{errs:?}");
+    let got = c.run(|cn| cn.read(&items)).unwrap();
+    assert_eq!(got.into_iter().map(|r| r.unwrap()).collect::<Vec<_>>(), values);
+}
+
+/// Values larger than the PDU go in several requests; a refused part is an
+/// error of its tag only.
+#[test]
+fn write_larger_than_the_pdu() {
+    let f = FakeCpu::new(240);
+    f.add_db(5, 300);
+    let addr = f.start();
+    let ep = open(&addr, "1200");
+    let text = "x".repeat(253) + "ñ";
+    let list = Val::List((0..200).map(|i| Val::Int(i * 1000)).collect());
+    let items = [
+        ("DB1.DBB100:string[254]".to_string(), Val::Str(text.clone())),
+        ("DB1.DBD400[200]:dint".to_string(), list.clone()),
+        ("DB5.DBB100[400]:byte".to_string(), Val::List(vec![Val::Int(7); 400])),
+        ("MW10:int".to_string(), Val::Int(5)),
+    ];
+    let errs = ep.write_values(&items).unwrap();
+    assert_eq!(errs.iter().map(Option::is_some).collect::<Vec<_>>(), [false, false, true, false], "{errs:?}");
+    let tags: Vec<String> = items.iter().map(|i| i.0.clone()).collect();
+    let r = ep.read_tags_detailed(&tags).0;
+    assert_eq!(r[0].value, Some(Val::Str(text)));
+    assert_eq!(r[1].value, Some(list));
+    assert_eq!(r[3].value, Some(Val::Int(5)));
+}
+
 #[test]
 fn read_write_values() {
     let f = FakeCpu::new(480);

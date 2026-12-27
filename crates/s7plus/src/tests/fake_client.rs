@@ -138,6 +138,9 @@ fn browse_and_symbolic_fake() {
     }
     assert_eq!(by_name["\"Data_block_1\".SA[1].y"].opt_offset, 82 + 6 + 2);
     assert_eq!(by_name["\"Data_block_1\".Arr[3]"].opt_offset, 42 + 4);
+    // elements of an array of Bool: one bit for each
+    let b9 = by_name["\"Data_block_1\".Bools[9]"];
+    assert_eq!((b9.non_opt_offset, b9.non_opt_bit), (207, 1));
     let bit = by_name["\"Std_DB\".Bit"];
     assert!(bit.non_opt_offset == 2 && bit.non_opt_bit == 3, "Std_DB.Bit {bit:?}");
     assert_eq!(by_name["\"Data_block_1\".Str"].max_len, 10);

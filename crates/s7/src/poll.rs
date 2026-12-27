@@ -622,6 +622,15 @@ impl Poller {
 
     /// Queues a write and waits for it (value in text form, like `Tag::value`).
     pub fn write(&self, tag: &str, value: &str) -> Result<()> {
+        self.write_with(tag, |t| t.value(value))
+    }
+
+    /// Queues a write from a JSON-ish value.
+    pub fn write_value(&self, tag: &str, value: &crate::value::Val) -> Result<()> {
+        self.write_with(tag, |t| t.value_from(value))
+    }
+
+    fn write_with(&self, tag: &str, encode: impl FnOnce(&Tag) -> Result<Vec<u8>>) -> Result<()> {
         let known = self.sh().tags.get(tag).cloned();
         let t = match known {
             Some(t) => t,
@@ -631,7 +640,7 @@ impl Poller {
                 t
             }
         };
-        let b = t.value(value)?;
+        let b = encode(&t)?;
         if self.cfg.optimistic_write {
             let v = {
                 let mut sh = self.sh();
@@ -661,11 +670,6 @@ impl Poller {
         }
         self.work_cv.notify_one();
         rx.recv().unwrap_or_else(|_| Err(local("poller stopped")))
-    }
-
-    /// Queues a write from a JSON-ish value.
-    pub fn write_value(&self, tag: &str, value: &crate::value::Val) -> Result<()> {
-        self.write(tag, &value.to_text()?)
     }
 
     fn do_write(&self, c: &Client, tag: &Tag, val: &[u8]) -> Result<()> {

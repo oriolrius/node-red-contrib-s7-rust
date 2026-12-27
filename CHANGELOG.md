@@ -19,10 +19,30 @@ All notable changes to this project are documented here. The format follows
   buffer of an S7-300/400, with a text for the common events, for example why the CPU is in STOP).
   Both only read, so the admin API permits them. Tested with a CPU 319-3 and a CPU 414-3 in
   S7-PLCSIM V5.4. A simulated S7-1500 gives only the state and the LEDs.
+- S7comm: type `sint` (`DB1.DBB0:sint`), and writes of `s5time` (ms, or a text such as `S5T#2m`). The
+  time base is the finest one that holds the value (10 ms to 9990 s).
 - Rust crate `s7`: module `diag` (`Conn::diag_buffer`, `leds`, `cycle_time`, `protection`, `memory`).
 
 ### Fixed
 
+- S7comm: `STRING` and `CHAR` are Latin-1, as in the PLC and in S7CommPlus. Before, a read of `ñ` gave
+  `\uFFFD` and a write sent two UTF-8 bytes, which the PLC and an HMI show as `Ã±`. A character that is
+  not in Latin-1 (`€`) gives an error: use `WSTRING`.
+- S7comm: a write of a text keeps the spaces at its start and end, and an array of `CHAR` or `STRING`
+  can have elements with a comma or a space.
+- S7comm: a `STRING` can have 254 characters (before, more than 210 was refused, also `DB1,S0.254`).
+- S7comm: a write of an array or text that is larger than the PDU (212 bytes with most S7-300 and
+  S7-1200) goes in several requests, as a read does. Before, it failed with "exceeds PDU limit", and
+  the other tags of the message were not written. The PLC program can see the first part before the
+  last one.
+- S7comm: an array of `STRING` with an odd length (`DB1.DBB0[2]:string[3]`) uses the addresses of the
+  PLC: each element starts at an even byte. Before, the second element and the next ones were wrong.
+- S7comm: a duration with several large parts gives an error. Before, their sum could wrap to 0.
+- S7comm: a number that is too large for `TIME`, `LTIME`, `TOD` or `LTOD` gives an error. Before, it
+  could wrap and write another time.
+- S7CommPlus: `s7 info` → `browse` gives the correct `stdOffset` and `stdBit` for the elements of an
+  array of `Bool` or `String` in a DB without optimized access (compared with an S7-1500 in PLCSIM
+  Advanced).
 - S7CommPlus symbols: a write of a `DTL`, `DATE`, `LDT` or `DATE_AND_TIME` takes a `Date` and an ISO
   text with `Z` or an offset (`+01:00`), also the text that a read gives. Before, it gave "bad
   date/time". The time is written as UTC.
@@ -33,7 +53,6 @@ All notable changes to this project are documented here. The format follows
   the maximum length was wrong (two more) and the PLC refused the write.
 - S7CommPlus symbols: a whole array of `STRING`, `WSTRING` or `DTL` can be read and written, a
   `CHAR` array can have a comma, and an `LTIME` or `LTOD` can have a fraction of a millisecond.
-
 - S7CommPlus: when the connection is lost while the node looks for the symbols of a request, the
   request uses the addresses of the new session. Before, a symbol that was already known could keep
   its old address, and after a download this address can be another variable.

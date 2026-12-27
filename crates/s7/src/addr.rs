@@ -10,7 +10,7 @@
 //! ```
 //!
 //! Optional suffixes: `[n]` array of n elements, `:type` (int, dint, real,
-//! lreal, lint, lword, word, dword, byte, char, bool, string[N], wstring[N],
+//! lreal, lint, lword, word, dword, byte, sint, char, bool, string[N], wstring[N],
 //! wchar, dt, dtz, dtl, dtlz, date, tod, time, ltime, ltod, ldt, bcd, lbcd…).
 //! The nodes7 notation is in `nodes7addr`.
 
@@ -338,9 +338,8 @@ pub fn parse_siemens(s: &str) -> Result<Tag> {
     if typ == Type::Bool {
         return Err(local(format!("{s}: bool needs a bit address")));
     }
-    let elem = typ.size(tag.str_len);
     tag.typ = typ;
-    let total = elem.saturating_mul(tag.elems);
+    let total = tag.byte_len();
     if total > 0xffff {
         return Err(local(format!("{s}: too large")));
     }
@@ -361,11 +360,37 @@ impl Tag {
         self.typ.size(self.str_len)
     }
 
-    fn elem<'a>(&self, b: &'a [u8], i: usize, n: usize) -> Result<std::borrow::Cow<'a, [u8]>> {
-        if (i + 1) * n > b.len() {
-            return Err(local("short data"));
+    /// Bytes from one element of an array to the next: in the PLC, each STRING
+    /// of an array starts at an even byte.
+    fn stride(&self) -> usize {
+        let n = self.elem_size();
+        if self.typ == Type::String {
+            n.next_multiple_of(2)
+        } else {
+            n
         }
-        let e = &b[i * n..(i + 1) * n];
+    }
+
+    /// Bytes of all the elements, without the fill byte after the last one.
+    pub(crate) fn byte_len(&self) -> usize {
+        self.stride().saturating_mul(self.elems.saturating_sub(1)).saturating_add(self.elem_size())
+    }
+
+    /// Adds the bytes of one element of an array, after a fill byte if needed.
+    fn push_elem(&self, out: &mut Vec<u8>, b: Vec<u8>) {
+        if !out.is_empty() && self.typ == Type::String {
+            out.resize(out.len().next_multiple_of(2), 0);
+        }
+        if self.little_endian && swappable(self.typ) {
+            out.extend(b.iter().rev());
+        } else {
+            out.extend(b);
+        }
+    }
+
+    fn elem<'a>(&self, b: &'a [u8], i: usize) -> Result<std::borrow::Cow<'a, [u8]>> {
+        let at = i * self.stride();
+        let e = b.get(at..at + self.elem_size()).ok_or_else(|| local("short data"))?;
         Ok(if self.little_endian && swappable(self.typ) { reversed(e).into() } else { e.into() })
     }
 
@@ -378,10 +403,9 @@ impl Tag {
         if self.item.is_bit {
             return types::decode(Type::Bool, b);
         }
-        let n = self.elem_size();
         let mut parts = Vec::with_capacity(self.elems);
         for i in 0..self.elems {
-            parts.push(types::decode(self.typ, &self.elem(b, i, n)?)?);
+            parts.push(types::decode(self.typ, &self.elem(b, i)?)?);
         }
         if self.elems == 1 {
             return Ok(parts.remove(0));
@@ -403,14 +427,10 @@ impl Tag {
         } else {
             vec![s]
         };
-        let mut out = Vec::with_capacity(self.elem_size() * self.elems);
+        let mut out = Vec::with_capacity(self.byte_len());
         for v in vals {
             let b = types::encode(self.typ, v, self.str_len).map_err(|e| e.context(self.text.clone()))?;
-            if self.little_endian && swappable(self.typ) {
-                out.extend(b.iter().rev());
-            } else {
-                out.extend(b);
-            }
+            self.push_elem(&mut out, b);
         }
         Ok(out)
     }
@@ -419,6 +439,21 @@ impl Tag {
     pub fn value_from(&self, v: &Val) -> Result<Vec<u8>> {
         if let Some(b) = self.fast_int(v) {
             return Ok(b);
+        }
+        if let (Val::List(l), true) = (v, self.elems > 1) {
+            // element by element: a text can have a comma
+            if l.len() != self.elems {
+                return Err(local(format!("{}: need {} values, got {}", self.text, self.elems, l.len())));
+            }
+            let mut out = Vec::with_capacity(self.byte_len());
+            for x in l {
+                if matches!(x, Val::List(_)) {
+                    return Err(local(format!("{}: each element needs one value", self.text)));
+                }
+                let b = x.to_text().and_then(|s| types::encode(self.typ, &s, self.str_len)).map_err(|e| e.context(self.text.clone()))?;
+                self.push_elem(&mut out, b);
+            }
+            return Ok(out);
         }
         self.value(&v.to_text().map_err(|e| e.context(self.text.clone()))?)
     }
@@ -434,6 +469,7 @@ impl Tag {
         let i = *i;
         let mut b: Vec<u8> = match self.typ {
             Type::Byte if (0..=0xff).contains(&i) => vec![i as u8],
+            Type::SInt if (-0x80..=0x7f).contains(&i) => vec![i as u8],
             Type::Word if (0..=0xffff).contains(&i) => (i as u16).to_be_bytes().to_vec(),
             Type::Int if (i16::MIN as i64..=i16::MAX as i64).contains(&i) => (i as i16).to_be_bytes().to_vec(),
             Type::DWord if (0..=0xffff_ffff).contains(&i) => (i as u32).to_be_bytes().to_vec(),
@@ -455,10 +491,9 @@ impl Tag {
             }
             return Ok(vec![Native::Bool(b[0] & 1 == 1)]);
         }
-        let n = self.elem_size();
         let mut out = Vec::with_capacity(self.elems);
         for i in 0..self.elems {
-            out.push(types::native(self.typ, &self.elem(b, i, n)?)?);
+            out.push(types::native(self.typ, &self.elem(b, i)?)?);
         }
         Ok(out)
     }
@@ -487,6 +522,47 @@ impl Tag {
 #[cfg(test)]
 mod fast_path_tests {
     use super::*;
+
+    /// In an array, each STRING starts at an even byte (as in the PLC).
+    #[test]
+    fn string_array_stride() {
+        let text = |l: &[&str]| Val::List(l.iter().map(|s| Val::Str((*s).into())).collect());
+        let tag = parse_tag("DB1.DBB0[2]:string[3]").unwrap();
+        assert_eq!(tag.item.count, 11);
+        let raw = b"\x03\x03a,b\0\x03\x03xyz";
+        assert_eq!(tag.value_from(&text(&["a,b", "xyz"])).unwrap(), raw);
+        assert_eq!(tag.json_value(raw).unwrap(), text(&["a,b", "xyz"]));
+        assert_eq!(tag.value("abc,xyz").unwrap(), b"\x03\x03abc\0\x03\x03xyz");
+        assert_eq!(tag.format(raw).unwrap(), r#"["a,b", "xyz"]"#);
+        assert_eq!(parse_tag("DB1.DBB0[2]:string[4]").unwrap().item.count, 12);
+        assert_eq!(parse_tag("DB1.DBB0:string[3]").unwrap().item.count, 5);
+        assert_eq!(crate::nodes7addr::parse_node_s7("DB1,S0.3.2").unwrap().item.count, 11);
+    }
+
+    #[test]
+    fn duration_limits() {
+        let tag = parse_tag("MW2:s5time").unwrap();
+        assert_eq!(tag.value("9990000").unwrap(), [0x39, 0x99]);
+        for s in ["9990001", "9999999", "S5T#9223372036854775808ns9223372036854775808ns"] {
+            assert!(tag.value(s).is_err(), "{s}");
+        }
+    }
+
+    #[test]
+    fn char_array_text() {
+        let tag = parse_tag("DB1.DBB0[2]:char").unwrap();
+        for (s, b) in [("1, 2", b"12"), ("A, B", b"AB"), ("65, 66", b"AB"), (" ,A", b" A")] {
+            assert_eq!(tag.value(s).unwrap(), b, "{s}");
+        }
+        let tag = parse_tag("DB1.DBB0[2]:wchar").unwrap();
+        for (s, b) in [("A, B", b"\0A\0B"), (" ,A", b"\0 \0A")] {
+            assert_eq!(tag.value(s).unwrap(), b, "{s}");
+        }
+        let one = |t: &str, s: &str| parse_tag(t).unwrap().value(s).unwrap();
+        assert_eq!(one("DB1.DBW0:wchar", " ñ "), [0, 0xf1]);
+        assert_eq!(one("DB1.DBW0:wchar", " "), [0, 0x20]);
+        assert_eq!(one("DB1.DBB0:char", " ñ "), [0xf1]);
+    }
 
     /// The hot paths of value_from / json_value give what the text path gives.
     #[test]
