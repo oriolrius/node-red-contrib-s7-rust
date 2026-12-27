@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- S7CommPlus: the endpoint connects to an S7-1200 G2 or S7-1500 whose access control is disabled
+  in TIA Portal (an option of the newer firmware). Before, every connection failed with
+  `CreateObject returned 0x60228000012b0011`: the PLC made the session and said that it needs no login,
+  and the driver took this answer as an error. Checked with a simulated CPU 1214C G2 (FW V4.1) and a
+  simulated CPU 1513 (FW V4.0).
+- S7comm: the CPU family S7-1200 accepts `LINT`, `LWORD`, `LTIME`, `LTOD` and `LDT`. The S7-1200 G2 has
+  these types. Before, these tags gave "s7-1200 does not support". A first generation S7-1200 has no
+  variables of these types: a tag with such a type reads the 8 bytes at the address.
+
+### Tested
+
+- A simulated S7-1200 G2 (CPU 1214C, FW V4.1, PLCSIM Advanced V8): S7CommPlus read, write, watch,
+  structures, alarms and certificate checks; S7comm tag names (264 variables of a standard DB and an
+  instance DB, read and written in both directions). No test with a real S7-1200 G2.
+
 ## [1.8.0] - 2026-12-27
 
 ### Added

@@ -577,7 +577,9 @@ impl Conn {
         let m = self.call(1, FN_CREATE_OBJECT, 0x36, w.b).map_err(|e| Error::proto(format!("CreateObject session: {e}")))?;
         let mut r = Reader::new(&m.body);
         let rv = r.vlq64();
-        if rv & 0x4000_0000_0000_0000 != 0 || (rv as i64) < 0 {
+        // Bit 63 is the failure flag. Bit 62 alone comes with a session that exists: a CPU without
+        // access control answers 0x60228000012b0011 (17 = the session needs no legitimation).
+        if (rv as i64) < 0 {
             if o.tls.is_none() && !init_ssl_refused {
                 // e.g. PLCSIM Advanced V8 / S7-1500 FW V4.x: 0xa201d6000214fdf8
                 return Err(Error::proto(format!(
@@ -590,7 +592,7 @@ impl Conn {
         let n = r.byte();
         let ids: Vec<u32> = (0..n).map(|_| r.vlq32()).collect();
         if ids.is_empty() {
-            return Err(Error::proto("CreateObject returned no session id"));
+            return Err(Error::proto(format!("CreateObject returned no session id ({rv:#x})")));
         }
         self.session = ids[0];
         let session2 = ids.get(1).copied().unwrap_or(0);

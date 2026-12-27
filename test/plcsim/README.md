@@ -40,10 +40,24 @@ Notes:
   `t(IN := NOT t.Q, ...)` does not work in SCL: `tick` comes from `ET` of a timer that runs all
   the time.
 - A Bool of an optimized DB has the softdatatype BBool on the wire.
-- PLCSIM Advanced simulates S7-1500 only. Its S7comm answers error 0x8104 (not supported) to
+- The S7comm of PLCSIM Advanced (S7-1500, S7-1200 G2) answers error 0x8104 (not supported) to
   the S7-300/400 services cyclic data (userdata group 2), message service / ALARM_S and alarm
   query (group 4) and the protection password (group 5): test those on an S7-300/400 (or
   S7-PLCSIM, not PLCSIM Advanced). USEND/URCV works.
+
+## S7-1200 G2
+
+PLCSIM Advanced V8 also simulates the S7-1200 G2 (not the first S7-1200). Second instance: CPU type
+`CPU1214C_DCDCDC`, address 192.168.0.2; TIA Portal project with 6ES7 214-1AH50-0XB0 FW V4.1.
+
+- Access control off (`PlcAccessControlConfiguration` = `Disabled`): the CPU then answers the session
+  request with the status 17 (no login necessary). PUT/GET on.
+- DB1 `TestStruct`, DB2 `TestStd`, DB3 `TestInst`. This CPU has no `S5Time` and no `Date_And_Time`: delete
+  those lines from the sources. Then `node test/plcsim/live_names.js 1200`.
+- `TestSub`, `TestOpt`, `SimTimers`, `AlarmGen`, `AlarmGen_DB`, and `Main` without `PartnerComm_DB`:
+  `PLC_HOST=192.168.0.2` with `live_struct.js`, `live_watch.js`, `live_alarms.js`, `live_cert.js`.
+- Code blocks need the project option "Support simulation during block compilation". Openness can set it:
+  service `PlcSimulationSettingsProvider` of the project.
 
 ## Load the program
 
@@ -82,7 +96,7 @@ address (default 192.168.0.1).
 | `node test/plcsim/live_alarms.js [auto\|tia\|reference]` | `s7 alarms`, writes `alarmReq = true` / `false` with `s7 write`, acknowledges `alReq` (and `alAuto`: refused) with `msg.ack`, then lets `alReq` go before its acknowledgement and acknowledges it with `"all"`; prints the alarm events and the node status |
 | `node test/plcsim/live_usend.js` | S7 partner endpoint: `s7 urcv` gets the PLC USEND (two areas: 10 bytes and an Int), `s7 usend` sends 100 bytes to the PLC URCV; checks both against `PartnerData`; prints `RESULT ok` |
 | `node test/plcsim/live_partner.js [bytes]` | S7 partner endpoint: `s7 brcv` gets the PLC BSEND (`sendSize` = bytes, default 1800: fragmented), `s7 bsend` sends a block to the PLC BRCV; checks both against `PartnerData` (read with S7CommPlus); prints `RESULT ok` |
-| `node test/plcsim/live_names.js` | S7-1500: writes each variable of `TestStd` and `TestInst` by symbol (S7CommPlus) and reads it by tag name (S7comm), and the other way; then restores the DB; needs PUT/GET. With the argument `300`: reads DB200 and the instance DB201 of an S7-300 (sources `../fixtures/layout.awl` and `instance.awl`, compile them with STEP 7) and compares them with the start values |
+| `node test/plcsim/live_names.js` | S7-1500: writes each variable of `TestStd` and `TestInst` by symbol (S7CommPlus) and reads it by tag name (S7comm), and the other way; then restores the DB; needs PUT/GET. With the argument `300`: reads DB200 and the instance DB201 of an S7-300 (sources `../fixtures/layout.awl` and `instance.awl`, compile them with STEP 7) and compares them with the start values. With the argument `1200`: see below |
 | `node test/plcsim/live_struct.js` | writes and reads the whole DB `TestStruct`, a structure with some members and single elements, with a PLC subscription; then restores the DB; prints `RESULT ok` |
 | `node test/plcsim/live_cert.js` | reads the PLC certificate (`s7 info` `certificate`), then connects with a pinned fingerprint, with the certificate as trusted certificate, with a wrong fingerprint and with a wrong certificate name; prints the state of each and `RESULT ok` |
 | `node test/plcsim/live_memory.js [host] [slot]` | `compress` and `copyRamToRom` with the S7-300 of S7-PLCSIM V5.4 (default 192.168.0.10). It sends them only when the CPU is S7-PLCSIM, and checks that DB200 (`../fixtures/layout.awl`) keeps its values; prints `RESULT ok` |

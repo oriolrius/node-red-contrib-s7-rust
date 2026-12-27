@@ -50,7 +50,7 @@ pub struct FamilyInfo {
     pub has_dtl: bool,
     /// WCHAR / WSTRING (S7-1200/1500)
     pub has_wide: bool,
-    /// LTIME / LTOD / LDT (S7-1500)
+    /// LTIME / LTOD / LDT (S7-1200 G2, S7-1500)
     pub has_ltime: bool,
 }
 
@@ -70,14 +70,24 @@ impl Family {
 
     /// Connection defaults (S7-200 local/remote TSAP 0x4D57; CPU
     /// rack/slot) and the type limits per family (STRING max 254,
-    /// DT only 300/400/1500, LINT 1500, LREAL 1200/1500, no T/C on 1200/1500).
+    /// DT only 300/400/1500, LINT 1200 G2/1500, LREAL 1200/1500, no T/C on 1200/1500).
     pub fn info(self) -> FamilyInfo {
         let d = FamilyInfo { max_string: 254, ..Default::default() };
         match self {
             Family::S7200 => FamilyInfo { slot: 1, link_type: 0x01, local_tsap: 0x4D57, remote_tsap: 0x4D57, has_timers_ctr: true, ..d },
             Family::S7300 => FamilyInfo { slot: 2, link_type: 0x01, has_timers_ctr: true, has_dt: true, ..d },
             Family::S7400 => FamilyInfo { slot: 3, link_type: 0x01, has_timers_ctr: true, has_dt: true, ..d },
-            Family::S71200 => FamilyInfo { slot: 1, link_type: 0x03, has_lreal: true, has_dtl: true, has_wide: true, ..d },
+            // LINT and LTIME: only the second generation (G2) has them, the family is the same
+            Family::S71200 => FamilyInfo {
+                slot: 1,
+                link_type: 0x03,
+                has_lint: true,
+                has_lreal: true,
+                has_dtl: true,
+                has_wide: true,
+                has_ltime: true,
+                ..d
+            },
             Family::S71500 => FamilyInfo {
                 slot: 1,
                 link_type: 0x03,
