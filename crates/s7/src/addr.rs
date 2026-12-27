@@ -10,7 +10,7 @@
 //! ```
 //!
 //! Optional suffixes: `[n]` array of n elements, `:type` (int, dint, real,
-//! lreal, lint, lword, word, dword, byte, char, bool, string[N], wstring[N],
+//! lreal, lint, lword, word, dword, byte, sint, char, bool, string[N], wstring[N],
 //! wchar, dt, dtz, dtl, dtlz, date, tod, time, ltime, ltod, ldt, bcd, lbcd…).
 //! The nodes7 notation is in `nodes7addr`.
 
@@ -420,6 +420,25 @@ impl Tag {
         if let Some(b) = self.fast_int(v) {
             return Ok(b);
         }
+        if let (Val::List(l), true) = (v, self.elems > 1) {
+            // element by element: a text can have a comma
+            if l.len() != self.elems {
+                return Err(local(format!("{}: need {} values, got {}", self.text, self.elems, l.len())));
+            }
+            let mut out = Vec::with_capacity(self.elem_size() * self.elems);
+            for x in l {
+                if matches!(x, Val::List(_)) {
+                    return Err(local(format!("{}: each element needs one value", self.text)));
+                }
+                let b = x.to_text().and_then(|s| types::encode(self.typ, &s, self.str_len)).map_err(|e| e.context(self.text.clone()))?;
+                if self.little_endian && swappable(self.typ) {
+                    out.extend(b.iter().rev());
+                } else {
+                    out.extend(b);
+                }
+            }
+            return Ok(out);
+        }
         self.value(&v.to_text().map_err(|e| e.context(self.text.clone()))?)
     }
 
@@ -434,6 +453,7 @@ impl Tag {
         let i = *i;
         let mut b: Vec<u8> = match self.typ {
             Type::Byte if (0..=0xff).contains(&i) => vec![i as u8],
+            Type::SInt if (-0x80..=0x7f).contains(&i) => vec![i as u8],
             Type::Word if (0..=0xffff).contains(&i) => (i as u16).to_be_bytes().to_vec(),
             Type::Int if (i16::MIN as i64..=i16::MAX as i64).contains(&i) => (i as i16).to_be_bytes().to_vec(),
             Type::DWord if (0..=0xffff_ffff).contains(&i) => (i as u32).to_be_bytes().to_vec(),

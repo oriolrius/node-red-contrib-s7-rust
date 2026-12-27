@@ -13,10 +13,22 @@ All notable changes to this project are documented here. The format follows
   buffer of an S7-300/400, with a text for the common events, for example why the CPU is in STOP).
   Both only read, so the admin API permits them. Tested with a CPU 319-3 and a CPU 414-3 in
   S7-PLCSIM V5.4. A simulated S7-1500 gives only the state and the LEDs.
+- S7comm: type `sint` (`DB1.DBB0:sint`), and writes of `s5time` (ms, or a text such as `S5T#2m`). The
+  time base is the finest one that holds the value (10 ms to 9990 s).
 - Rust crate `s7`: module `diag` (`Conn::diag_buffer`, `leds`, `cycle_time`, `protection`, `memory`).
 
 ### Fixed
 
+- S7comm: `STRING` and `CHAR` are Latin-1, as in the PLC and in S7CommPlus. Before, a read of `ñ` gave
+  `\uFFFD` and a write sent two UTF-8 bytes, which the PLC and an HMI show as `Ã±`. A character that is
+  not in Latin-1 (`€`) gives an error: use `WSTRING`.
+- S7comm: a write of a text keeps the spaces at its start and end, and an array of `CHAR` or `STRING`
+  can have elements with a comma or a space.
+- S7comm: a number that is too large for `TIME`, `LTIME`, `TOD` or `LTOD` gives an error. Before, it
+  could wrap and write another time.
+- S7CommPlus: `s7 info` → `browse` gives the correct `stdOffset` and `stdBit` for the elements of an
+  array of `Bool` or `String` in a DB without optimized access (compared with an S7-1500 in PLCSIM
+  Advanced).
 - `s7 alarms` with an S7-400 (S7comm): the messages of `ALARM` (SFB 33) arrive. Before, only the
   alarm list showed them, because this block uses its own message type.
 

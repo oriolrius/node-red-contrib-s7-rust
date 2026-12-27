@@ -223,6 +223,13 @@ impl Client {
         for (k, n) in names.iter().enumerate() {
             let off = (k as u32).wrapping_mul(size);
             leaf(e, format!("{name}{n}"), addr.child(ids[k]), opt.wrapping_add(off), non.wrapping_add(off), false, out);
+            // a DB without optimized access: a Bool has one bit, a String starts at an even address
+            let v = out.last_mut().unwrap();
+            match e.softdatatype {
+                SDT_BOOL => (v.non_opt_offset, v.non_opt_bit) = (non.wrapping_add(k as u32 / 8), (k % 8) as u8),
+                SDT_STRING => v.non_opt_offset = non.wrapping_add((k as u32).wrapping_mul(size + size % 2)),
+                _ => {}
+            }
         }
     }
 

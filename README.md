@@ -231,10 +231,10 @@ Optional suffixes: `[n]` for an array of n elements, and `:type`:
 
 | Group | Types |
 |---|---|
-| Bit and integer | `bool`, `byte`, `char`, `word`, `int`, `dword`, `dint`, `lword`, `lint`, `bcd`, `lbcd` |
+| Bit and integer | `bool`, `byte`, `sint`, `char`, `word`, `int`, `dword`, `dint`, `lword`, `lint`, `bcd`, `lbcd` |
 | Real | `real`, `lreal` |
 | Text | `string[N]`, `wstring[N]`, `wchar` |
-| Date and time | `dt`, `dtz`, `dtl`, `dtlz`, `date`, `tod`, `time`, `ltime`, `ltod`, `ldt` |
+| Date and time | `dt`, `dtz`, `dtl`, `dtlz`, `date`, `tod`, `time`, `s5time`, `ltime`, `ltod`, `ldt` |
 
 Examples: `DB1.DBW2:int`, `MD12:real`, `MW120[4]`, `DB1.DBB10:string[20]`, `DB2.DBB0:dtl`.
 Without a type, the size gives one: `X` bool, `B` byte, `W` word, `D` dword.
@@ -253,9 +253,9 @@ Without a type, the size gives one: `X` bool, `B` byte, `W` word, `D` dword.
 | BOOL | boolean |
 | integers up to 32 bit, REAL, LREAL | number |
 | LINT, LWORD | number, or string outside ±2^53 |
-| STRING, WSTRING, CHAR | string |
+| STRING, WSTRING, CHAR | string (STRING and CHAR: Latin-1 characters only) |
 | DT, DTL, DATE, LDT and the `z` (UTC) variants | ISO 8601 string |
-| TIME, LTIME, TOD (S7comm) | number: TIME in ms, LTIME in ns, TOD in ms of the day |
+| TIME, S5TIME, LTIME, TOD (S7comm) | number: TIME and S5TIME in ms, LTIME in ns, TOD in ms of the day |
 | arrays (`[n]`) | array |
 
 For writes, the node also accepts `Date`, `BigInt`, `Buffer` (for byte arrays) and numeric strings.

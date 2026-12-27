@@ -110,11 +110,12 @@ pub(crate) fn native_ext(t: Type, b: &[u8]) -> Result<Native> {
 pub(crate) fn parse_dur_text(s: &str, unit: i64) -> Result<i64> {
     let s = s.trim();
     if let Some(v) = textfmt::parse_dec_i64(s) {
-        return Ok(v.wrapping_mul(unit));
+        return v.checked_mul(unit).ok_or_else(|| local(format!("duration out of range: {s}")));
     }
     let u = s.to_lowercase();
     let u = u.strip_prefix("ltime#").unwrap_or(&u);
     let u = u.strip_prefix("time#").unwrap_or(u);
+    let u = u.strip_prefix("s5time#").or_else(|| u.strip_prefix("s5t#")).unwrap_or(u);
     let u = u.strip_prefix("lt#").unwrap_or(u);
     let u = u.strip_prefix("t#").unwrap_or(u);
     textfmt::parse_duration(&u.replace('_', ""))
@@ -125,7 +126,7 @@ pub(crate) fn parse_dur_text(s: &str, unit: i64) -> Result<i64> {
 pub(crate) fn parse_tod_text(s: &str, unit: i64) -> Result<i64> {
     let s = s.trim();
     if let Some(v) = textfmt::parse_dec_u64(s) {
-        return Ok((v as i64).wrapping_mul(unit));
+        return i64::try_from(v).ok().and_then(|v| v.checked_mul(unit)).ok_or_else(|| local(format!("time of day out of range: {s}")));
     }
     let u = s.to_uppercase();
     let u = u.strip_prefix("TOD#").unwrap_or(&u);

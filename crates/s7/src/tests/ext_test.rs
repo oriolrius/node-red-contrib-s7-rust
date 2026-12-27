@@ -13,6 +13,7 @@ use crate::fakecpu::{Block, FakeCpu, AREA_FLAGS as FAKE_FLAGS};
 use crate::textfmt::{make_date, Zone};
 use crate::types::{decode, encode, native, Native, Type};
 use crate::userdata::{userdata_next, userdata_req, GROUP_BLOCK, GROUP_CPU, UD_TS_OCTET};
+use crate::value::Val;
 use crate::wire::{cotp_connect_request, s7_frame, DialOptions, Item, AREA_DB, AREA_FLAGS};
 
 /// Golden Userdata request frames (group 3 block functions, SZL, follow-up).
@@ -316,5 +317,70 @@ fn logo_and_type_limits() {
     for (f, tag, ok) in cases {
         let tg = parse_tag(tag).unwrap();
         assert_eq!(f.check(&tg).is_ok(), ok, "{f} {tag}");
+    }
+}
+
+/// CHAR and STRING are Latin-1 in the PLC; spaces and commas are data.
+#[test]
+fn latin1_text() {
+    let s = parse_tag("DB1.DBB0:string[6]").unwrap();
+    let b = s.value_from(&Val::Str(" ñ,ü ".into())).unwrap();
+    assert_eq!(b, [6, 5, b' ', 0xF1, b',', 0xFC, b' ', 0]);
+    assert_eq!(s.json_value(&b).unwrap(), Val::Str(" ñ,ü ".into()));
+    assert_eq!(s.format(&b).unwrap(), "\" ñ,ü \"");
+    assert!(s.value_from(&Val::Str("€".into())).unwrap_err().to_string().contains("Latin-1"));
+    assert!(s.value_from(&Val::Str("ñññññññ".into())).is_err());
+    assert!(s.value_from(&Val::Str("ññññññ".into())).is_ok()); // 6 characters, 12 bytes in UTF-8
+
+    let c = parse_tag("DB1.DBB0:char").unwrap();
+    for (t, b) in [("é", 0xE9), (" ", b' '), ("7", b'7'), ("65", b'A')] {
+        assert_eq!(c.value_from(&Val::Str(t.into())).unwrap(), [b], "{t:?}");
+    }
+    assert_eq!(c.json_value(&[0xE9]).unwrap(), Val::Str("é".into()));
+    let l = Val::List([",", " ", "ñ"].map(|x| Val::Str(x.into())).to_vec());
+    let a = parse_tag("DB1.DBB0[3]:char").unwrap();
+    assert_eq!(a.value_from(&l).unwrap(), [b',', b' ', 0xF1]);
+    assert_eq!(a.json_value(&[b',', b' ', 0xF1]).unwrap(), l);
+    let two = parse_tag("DB1.DBB0[2]:string[4]").unwrap();
+    let l = Val::List(vec![Val::Str("a,b".into()), Val::Str("".into())]);
+    assert_eq!(two.json_value(&two.value_from(&l).unwrap()).unwrap(), l);
+}
+
+#[test]
+fn list_values() {
+    let a = parse_tag("DB1.DBW0[2]:int").unwrap();
+    let n = |l: &[i64]| Val::List(l.iter().map(|&x| Val::Int(x)).collect());
+    assert_eq!(a.value_from(&n(&[1, -2])).unwrap(), [0, 1, 0xFF, 0xFE]);
+    assert_eq!(a.value_from(&Val::Str("1,-2".into())).unwrap(), [0, 1, 0xFF, 0xFE]);
+    assert!(a.value_from(&n(&[1])).unwrap_err().to_string().contains("need 2 values, got 1"));
+    assert!(a.value_from(&n(&[1, 40000])).is_err());
+    assert!(a.value_from(&Val::List(vec![n(&[1, 2]), Val::Int(3)])).unwrap_err().to_string().contains("one value"));
+}
+
+#[test]
+fn sint_and_s5time() {
+    let t = parse_tag("DB1.DBB0:sint").unwrap();
+    for (v, b) in [(-128i64, 0x80u8), (-1, 0xFF), (0, 0), (127, 0x7F)] {
+        assert_eq!((t.value_from(&Val::Int(v)).unwrap(), t.json_value(&[b]).unwrap()), (vec![b], Val::Int(v)));
+        assert_eq!(t.value(&v.to_string()).unwrap(), [b]);
+    }
+    assert!(t.value_from(&Val::Int(128)).is_err() && t.value_from(&Val::Int(-129)).is_err());
+
+    let t = parse_tag("MW2:s5time").unwrap();
+    // value, word, value that the word holds
+    for (v, w, back) in
+        [("0", 0x0000, 0), ("1230", 0x0123, 1230), ("9990", 0x0999, 9990), ("10000", 0x1100, 10000), ("12345", 0x1123, 12300)]
+    {
+        let b = t.value_from(&Val::Str(v.into())).unwrap();
+        assert_eq!((b.clone(), t.json_value(&b).unwrap()), ((w as u16).to_be_bytes().to_vec(), Val::Int(back)), "{v}");
+    }
+    assert_eq!(t.value("9990000").unwrap(), [0x39, 0x99]);
+    assert_eq!(t.value("S5T#2m").unwrap(), [0x21, 0x20]); // 120 s
+    for bad in ["9990001000", "10000000", "-10", "x"] {
+        assert!(t.value(bad).is_err(), "{bad}");
+    }
+    // an integer that is too large does not wrap
+    for (tag, v) in [("MD0:time", "9223372036854775807"), ("MD0:tod", "18446744073709551"), ("MB0:ltime", "9223372036854775808")] {
+        assert!(parse_tag(tag).unwrap().value(v).is_err(), "{tag}");
     }
 }
