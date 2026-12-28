@@ -570,6 +570,47 @@ fn legacy_legitimation_fake() {
 }
 
 #[test]
+fn login_not_in_trace_fake() {
+    let f = FakePlc::start().unwrap();
+    {
+        let mut s = f.lock();
+        s.paom = "1;6ES7 214-1AG40-0XB0 ;V4.5".into();
+        s.model.protection = ACCESS_HMI;
+        s.model.password = "s3cret".into();
+    }
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<(u16, Vec<u8>)>::new()));
+    let s2 = seen.clone();
+    let trace: TraceFn = Arc::new(move |_, m| s2.lock().unwrap().push((m.function, m.body.clone())));
+    // logins at the same time: one that ends does not show the messages of another
+    let c = dial(&f, Options { trace: Some(trace), timeout: Duration::from_millis(300), ..Default::default() });
+    seen.lock().unwrap().clear();
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                for _ in 0..50 {
+                    assert!(matches!(c.legitimate("wrong", ""), Err(Error::AccessDenied(_))));
+                }
+            });
+        }
+    });
+    // only the protection level (attribute 1842, 0x8e32) and its short reply
+    let level_only = |body: &[u8]| body.len() < 20 || body.windows(2).any(|w| w == [0x8e, 0x32]);
+    let msgs = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(msgs.len(), 8 * 50 * 2);
+    assert!(msgs.iter().all(|(func, body)| *func == FN_GET_VAR_SUB_STREAMED && level_only(body)));
+    // a challenge that comes after the time-out is not in the trace of the next request
+    f.lock().model.challenge_delay = Duration::from_millis(400);
+    let e = c.legitimate("s3cret", "").unwrap_err();
+    assert!(e.is_timeout(), "{e}");
+    f.lock().model.challenge_delay = Duration::ZERO;
+    let ch = f.lock().model.challenge.clone();
+    assert_eq!(c.protection_level().unwrap(), ACCESS_HMI);
+    let msgs = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(msgs.len(), 4, "{msgs:?}");
+    assert!(ch.len() == 20 && !msgs.iter().any(|(_, body)| body.windows(20).any(|w| w == ch)), "{msgs:?}");
+}
+
+#[test]
 fn session_without_tls_refused_fake() {
     // PLCSIM Advanced V8 (FW S4.1) accepts InitSsl but refuses a session
     // without TLS with a negative return value and no session id.

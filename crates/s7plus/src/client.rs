@@ -148,8 +148,11 @@ pub(crate) struct Conn {
     pub(crate) integrity: bool,
     logger: Option<Arc<dyn Logger>>,
     trace: Option<TraceFn>,
-    /// The login: the trace shows no message content (it has data of the password).
+    /// The login: the trace must not show the requests sent now, and their
+    /// replies (they have data of the password).
     pub(crate) hide_trace: bool,
+    /// The sequence numbers of these messages, also for a reply that comes late.
+    hidden: HashSet<u16>,
     seq: u16,
     integ_set: u32,
     integ_get: u32,
@@ -233,6 +236,7 @@ impl Client {
             logger: o.logger.clone(),
             trace: o.trace.clone(),
             hide_trace: false,
+            hidden: HashSet::new(),
             seq: 0,
             integ_set: 0,
             integ_get: 0,
@@ -721,6 +725,11 @@ impl Conn {
             session = 0;
         }
         let req = Message { version: ver, opcode: OP_REQUEST, function: func, seq: self.seq, session, tflags, body };
+        if self.hide_trace {
+            self.hidden.insert(req.seq);
+        } else {
+            self.hidden.remove(&req.seq); // the number is in use again
+        }
         self.trace(">", &req);
         self.link.set_deadline(Some(Instant::now() + self.timeout));
         self.send(ver, &req.encode())?;
@@ -728,7 +737,7 @@ impl Conn {
     }
 
     fn trace(&self, dir: &str, m: &Message) {
-        if self.hide_trace {
+        if m.opcode != OP_NOTIFICATION && self.hidden.contains(&m.seq) {
             log_with(&self.logger, Level::Trace, || format!("s7plus: {dir} (login, not shown)"));
             return;
         }
