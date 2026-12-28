@@ -1,5 +1,5 @@
 <script type="text/html" data-help-name="s7rs-write">
-  <p>Writes S7 tags. Several tags go in one request.</p>
+  <p>Writes S7 tags. <b>This writes to the PLC at once.</b> Several tags go in as few requests as possible.</p>
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt>payload <span class="property-type">any | object</span></dt>
@@ -15,7 +15,8 @@
   </dl>
   <h3>Details</h3>
   <p>The message goes out only when all writes are good. Otherwise the node raises an error:
-    use a Catch node.</p>
+    use a Catch node. Several tags are not one transaction: when the PLC refuses one, the others are written, and
+    the node does not put the old values back.</p>
   <p>A write is not sent again when its answer does not come (timeout, lost connection): the PLC
     can have done it. The error then starts with <code>not confirmed</code>: read the tag to see
     the value in the PLC.</p>
@@ -24,4 +25,10 @@
   <p>Structures (S7CommPlus, or S7comm with "Tag names" in the endpoint): with the node's tag (or <code>{tag: value}</code>) set to a structure or a
     whole DB, the value is an object. It can have only some members: the others keep their value.
     Arrays need all their elements. A wrong member is an error and nothing of the structure is written.</p>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/write/">Manual: s7 write</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/reference/data-types/">Data types</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/guides/errors/">Handle errors</a></li>
+  </ul>
 </script>

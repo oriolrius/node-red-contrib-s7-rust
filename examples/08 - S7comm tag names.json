@@ -114,7 +114,7 @@
     "name": "written",
     "active": true,
     "tosidebar": true,
-    "complete": "payload",
+    "complete": "s7",
     "targetType": "msg",
     "x": 650,
     "y": 140,

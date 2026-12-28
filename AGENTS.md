@@ -12,6 +12,9 @@ Instructions for coding agents in this repository.
   STOP/START or block upload from the addon.
 - Editor strings and help live in `nodes/locales/en-US/`. Runtime messages use `text(RED, key)`
   from `lib/common.js`.
+- The manual is in `site/` (Astro Starlight, GitHub Pages, workflow `docs.yml`). A change of a node, an option, an
+  error text or a limit also changes its page and the editor help. The README stays short. A page says only what
+  the code does or what a test showed; screenshots come from a simulator.
 - Release: see `docs/RELEASING.md`. Do not publish to npm or push tags without the owner's request.
 - Every release has a summary for GitHub readers in `.github/release-notes/vX.Y.Z.md`, not only
   the CHANGELOG entry. The `Release` workflow puts it first in the GitHub release, then the

@@ -1,0 +1,19 @@
+@startuml
+!include puml-theme-oriolrius.puml
+left to right direction
+node "Linux x64 host" as host {
+  node "Node-RED process" as nr {
+    component "Your flow\ns7 read, s7 write,\ns7 watch, s7 info…" as flow
+    component "s7 endpoint\n(config node)" as ep
+    component "Rust addon\none thread per endpoint" as rust <<accent>>
+  }
+}
+node "Siemens PLC" as plc {
+  interface "TCP port 102" as p102
+  database "DBs, I, Q, M,\nPLC tags" as mem
+}
+flow --> ep : messages
+ep --> rust : requests
+rust --> p102 : S7comm or\nS7CommPlus
+p102 --> mem
+@enduml

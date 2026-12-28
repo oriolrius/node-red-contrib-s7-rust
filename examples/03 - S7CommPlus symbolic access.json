@@ -3,7 +3,7 @@
     "id": "c3",
     "type": "comment",
     "name": "S7CommPlus: symbols of optimized DBs and PLC tags",
-    "info": "S7-1200/1500 only. No PUT/GET needed. Symbols in double quotes for DBs (\"DB_Data\".speed), PLC tag names as they are (Motor_On).\nAbsolute addresses (MW10:int) work too, in the same request.\nThe browse button lists every symbol of the PLC.",
+    "info": "S7-1200/1500 only. No PUT/GET needed. Symbols in double quotes for DBs (\"DB_Data\".speed), PLC tag names as they are (Motor_On).\nAbsolute addresses (MW10:int) work too, in the same request.\nThe inject node \"browse\" lists every symbol of the PLC.\nThe endpoint uses TLS. Turn it off for an S7-1200 before V4.5 or an S7-1500 before V2.9.",
     "x": 270,
     "y": 40,
     "wires": []
@@ -129,11 +129,11 @@
   {
     "id": "ep3",
     "type": "s7rs-endpoint",
-    "name": "PLC (S7CommPlus)",
+    "name": "PLC (S7CommPlus, TLS)",
     "protocol": "s7plus",
     "host": "192.168.0.1",
     "port": 102,
-    "cpu": "1200",
+    "cpu": "1500",
     "rack": "",
     "slot": "",
     "link": "",
@@ -147,7 +147,7 @@
     "byteOrder": "big",
     "logLevel": "warn",
     "tsap": "SIMATIC-ROOT-HMI",
-    "tls": false,
+    "tls": true,
     "username": ""
   }
 ]

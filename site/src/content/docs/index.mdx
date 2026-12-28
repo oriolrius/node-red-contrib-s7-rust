@@ -1,0 +1,56 @@
+---
+title: Siemens S7 for Node-RED
+description: Read, write and watch Siemens S7 PLCs from Node-RED. Manual of node-red-contrib-s7-rust.
+template: splash
+hero:
+  title: Siemens S7 for Node‑RED
+  tagline: Read, write and watch S7 PLCs. Symbols of optimized DBs, alarms, diagnostics and BSEND/BRCV, with the protocols in Rust inside Node-RED.
+  image:
+    file: ../../assets/logo.svg
+    alt: ''
+  actions:
+    - text: Read your first tag
+      link: /node-red-contrib-s7-rust/start/quick-start/
+      icon: right-arrow
+    - text: Choose a protocol
+      link: /node-red-contrib-s7-rust/start/protocols/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+![A Node-RED flow reads three symbols of an S7-1500; the debug panel shows the values](../../assets/shots/flow-quick-start.png)
+
+## What you can do
+
+<CardGrid>
+  <Card title="Use the names of the PLC" icon="seti:config">
+    `"Line1".speed` or `Motor_On` from optimized DBs of an S7-1200/1500, without PUT/GET.
+  </Card>
+  <Card title="Connect the old PLCs too" icon="setting">
+    S7-200, S7-300, S7-400 and LOGO! 8 with addresses, or with names from your STEP 7 sources.
+  </Card>
+  <Card title="Get only the changes" icon="random">
+    A watch compares the values in Rust, or the PLC sends them. Node-RED gets a message only when it is necessary.
+  </Card>
+  <Card title="See alarms and diagnostics" icon="information">
+    PLC alarms with acknowledgement, LEDs, cycle time, diagnostic buffer, certificate and block list.
+  </Card>
+</CardGrid>
+
+## Before you start
+
+- The package runs on **Linux x64** only (glibc or musl, thus also in the official Docker image).
+- `s7 write` changes the PLC at once. Test on a simulator first. Read [Security and safety](/node-red-contrib-s7-rust/guides/security/).
+- The addon cannot stop or start the CPU, and cannot load or read program blocks.
+
+## Find your page
+
+<CardGrid>
+  <LinkCard title="Install" href="/node-red-contrib-s7-rust/start/install/" description="Requirements, palette manager, npm, Docker" />
+  <LinkCard title="Prepare an S7-1200/1500" href="/node-red-contrib-s7-rust/plc/s7-1200-1500/" description="PUT/GET, access levels, TLS" />
+  <LinkCard title="Addresses" href="/node-red-contrib-s7-rust/reference/addresses/" description="Siemens and nodes7 syntax, symbols" />
+  <LinkCard title="Something does not work" href="/node-red-contrib-s7-rust/help/troubleshooting/" description="From the symptom to the cause" />
+  <LinkCard title="Error messages" href="/node-red-contrib-s7-rust/reference/error-messages/" description="The exact text, the cause and the action" />
+  <LinkCard title="Migrate" href="/node-red-contrib-s7-rust/guides/migration/" description="From the older S7 packages" />
+</CardGrid>

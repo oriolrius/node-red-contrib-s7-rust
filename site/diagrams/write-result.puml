@@ -1,0 +1,27 @@
+@startuml
+!include puml-theme-oriolrius.puml
+start
+:Message to **s7 write**;
+if (Values fit the tags?) then (no)
+  :Error for this tag:
+  it is not sent.
+  The other tags continue;
+else (yes)
+endif
+:Send the request once;
+if (Answer from the PLC?) then (no)
+  :Error "**not confirmed**…"
+  The PLC can have the new value:
+  read the tag;
+  stop
+else (yes)
+endif
+if (All writes good?) then (no)
+  :Error with the refused tags
+  The other tags **are** written;
+  stop
+else (yes)
+  :The message continues;
+  stop
+endif
+@enduml

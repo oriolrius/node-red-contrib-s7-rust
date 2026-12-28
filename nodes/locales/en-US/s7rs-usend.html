@@ -8,7 +8,7 @@
     <dd>one area (a Buffer, an array of bytes, or a string sent as UTF-8), or an array of 1 to 4
       areas (Buffers or strings) for RD_1 to RD_4 of the URCV.</dd>
     <dt class="optional">rid <span class="property-type">number</span></dt>
-    <dd>the R_ID of the URCV call in the PLC (when the node has no R_ID).</dd>
+    <dd>the R_ID of the URCV call in the PLC. It replaces the R_ID of the node.</dd>
   </dl>
   <h3>Outputs</h3>
   <dl class="message-properties">
@@ -23,4 +23,9 @@
     <code>Array of Byte</code> (send 100 bytes to <code>Array[0..99] of Byte</code>). Check
     <code>NDR</code> or a counter in the PLC. All areas together must fit in one PDU (about the PDU
     size minus 24 bytes, minus 4 per area); use <code>s7 bsend</code> for larger data.</p>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/usend-urcv/">Manual: s7 usend and s7 urcv</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/plc/s7-connection/">Make the S7 connection in TIA Portal</a></li>
+  </ul>
 </script>

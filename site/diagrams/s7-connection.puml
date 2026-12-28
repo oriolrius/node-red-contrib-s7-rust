@@ -1,0 +1,17 @@
+@startuml
+!include puml-theme-oriolrius.puml
+left to right direction
+node "Node-RED" as nr {
+  component "s7 endpoint\nprotocol S7 partner" as ep <<accent>>
+  interface "Local TSAP 03.00" as l
+}
+node "PLC" as plc {
+  interface "Remote TSAP 10.01" as r
+  component "S7 connection\nID 16#100" as c
+  component "BSEND, BRCV,\nUSEND, URCV\n(with R_ID)" as fb
+}
+ep --> l
+l --> r : Node-RED opens\nthe connection
+r --> c
+c --> fb
+@enduml

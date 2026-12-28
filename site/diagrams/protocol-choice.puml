@@ -1,0 +1,24 @@
+@startuml
+!include puml-theme-oriolrius.puml
+start
+if (Does the PLC program use\nBSEND / BRCV or USEND / URCV?) then (yes)
+  :Protocol **S7 partner**;
+  stop
+else (no)
+endif
+if (Which PLC?) then (S7-1200, S7-1500)
+  if (Symbols, optimized DBs\nor PLC alarms?) then (yes)
+    :Protocol **S7CommPlus**;
+    note right: recommended
+    stop
+  else (no: fixed addresses)
+    :Protocol **S7comm**
+    PUT/GET access on,
+    DBs without optimized access;
+    stop
+  endif
+else (S7-300, S7-400,\nS7-200, LOGO! 8)
+  :Protocol **S7comm**;
+  stop
+endif
+@enduml
