@@ -52,7 +52,8 @@ Tags in the node always win: `msg.tags` does not replace them.
 }
 ```
 
-`errors` exists only when a tag is bad. The other properties of the message stay the same.
+`errors` exists only when a tag is bad. The other properties of the message stay the same, with one exception: with one tag and the output *value*, an
+empty `msg.topic` gets the tag. When a s7 write without a tag comes after it, it writes to that tag.
 
 ## When a tag is bad
 

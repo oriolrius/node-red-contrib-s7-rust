@@ -6,6 +6,7 @@ and eleven Node-RED scripts. `npm test` does not use them (it uses the fake PLCs
 > **The scripts write to the PLC. Use them only with a simulator.** `live_cyclic.js`, `live_alarms300.js`,
 > `live_alarms400.js` and `live_memory.js` take the address from the command line and ignore `PLC_HOST`. Without an
 > address, three of them use 192.168.0.10: make sure that it is your simulator.
+> `live_alarms300.js` does not check that the CPU is a simulator: it writes MB300 and MD310, and acknowledges **all** alarms.
 
 ## Setup
 
@@ -98,7 +99,9 @@ To export the program again after a change: `ExportBlocksAsDocuments` to this di
 
 Build the test addon first (`npm run test:node` builds `test/.bin/s7napi-test.node`). The scripts
 load the real nodes in a Node-RED runtime (node-red-node-test-helper). `PLC_HOST` sets the PLC
-address (default 192.168.0.1) of the scripts that have no `[host]` in the table.
+address (default 192.168.0.1) of the scripts that have no `[host]` in the table. `live_names.js` has other defaults: 192.168.0.2 with `1200`, and
+192.168.0.10 with `300` and `300tia`. `live_cyclic.js`, `live_memory.js`, `live_alarms300.js` and `live_alarms400.js` load the addon
+of `npm run build`, or the one in `S7RS_NAPI` (for example `S7RS_NAPI=test/.bin/s7napi-test.node`).
 
 | Script | What it does |
 |---|---|

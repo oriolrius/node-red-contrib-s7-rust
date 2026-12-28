@@ -58,7 +58,8 @@
         <code>fingerprint</code> (SHA-256), <code>pem</code>, <code>check</code> (the check
         of the endpoint), and <code>refused</code>: true when the check refused this certificate
         (then <code>error</code> has the reason)</li>
-    <li><code>dbs</code>: data blocks; <code>browse</code>: all symbols with their types</li>
+    <li><code>dbs</code>: data blocks; <code>browse</code>: the symbols that the PLC
+      shows, with their types (a symbol that is not in the list can exist)</li>
     <li><code>alarms {all}</code>: active alarms; <code>limits</code>: system limits</li>
       <li><code>acknowledge {ids, all}</code>: acknowledges alarms (ids <code>"0x…"</code>, or
         <code>all: true</code> for every alarm that waits). <b>Writes to the PLC.</b> Returns

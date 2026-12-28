@@ -67,9 +67,9 @@ Search this page for a part of your text. The texts are in English in all langua
 
 | Text | Meaning | Do this |
 |---|---|---|
-| `write failed: <tag>: …` | These tags were not written. The others were | Look at the text after the tag |
+| `write failed: <tag>: …` | These tags failed. The other tags were written. A part of a failed array or structure can also be written | Look at the text after the tag. Read all the values before you write again |
 | `… is not a Latin-1 character (use WSTRING or WCHAR)`, `STRING is Latin-1, use WSTRING` | The text has a character that a String cannot hold, for example `€` | Remove it, or use a WString in the PLC |
-| `not confirmed (the PLC can have done it; not sent again)` | The connection was lost after the write | Read the tag, then decide: [Handle errors](/node-red-contrib-s7-rust/guides/errors/#a-write-that-is-not-confirmed) |
+| `not confirmed (the PLC can have done it; not sent again)` | The result is not known: the connection was lost, before or after the PLC got the write | Read the tag, then decide: [Handle errors](/node-red-contrib-s7-rust/guides/errors/#a-write-that-is-not-confirmed) |
 
 ## Installation
 

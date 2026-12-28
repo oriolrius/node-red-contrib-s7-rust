@@ -36,7 +36,8 @@ return msg;
 - An array needs **all** its elements.
 - The member names must be exact, with upper and lower case.
 - The node checks the complete structure first. When one member is wrong or does not fit, it writes nothing of that structure.
-- When the PLC refuses one member, the others are written, and the error names the refused ones.
+- When the PLC refuses one member, the others are written. The error has the text of the first refusal and the number of the others: read the structure to see its
+  values.
 
 To change one element of an array, write the element: `"Line1".recipe[2]`.
 
@@ -59,6 +60,7 @@ When all values must come from one moment (a recipe, a batch report), use one of
 
 ## Limits
 
-- 10000 variables for one tag. An array of simple numbers counts as one variable. Arrays of `Bool`, texts or date and time, and arrays with more
-  dimensions, count each element.
-- When the PLC refuses one variable, the complete tag is `bad`, and the error names the variable.
+- 10000 variables for one tag. An array of numbers with one dimension counts as one variable. Other arrays (texts, date and time, structures,
+  more dimensions) can count each element.
+- When the PLC refuses one variable, the complete tag is `bad`. With S7CommPlus the error names the variable; with S7comm it has the text of the
+  first error and the number of the others.

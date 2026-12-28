@@ -31,7 +31,7 @@ The automatic tests use simulated PLCs, and the development uses the simulators 
 | PLC subscription | no | S7comm | S7comm | S7CommPlus | S7CommPlus |
 | Alarms | no | S7comm | S7comm | S7CommPlus | S7CommPlus |
 | Diagnostic buffer, blocks, clock | no | S7comm | S7comm | no | no |
-| TLS | no | no | no | V4.5 and newer | V2.9 and newer |
+| TLS | no | no | no | V4.5 and newer, each G2 | V2.9 and newer |
 | BSEND/BRCV, USEND/URCV | no | not tested | not tested | not tested | yes |
 
 ## Not tested with hardware

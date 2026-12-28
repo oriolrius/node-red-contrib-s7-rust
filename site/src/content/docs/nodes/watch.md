@@ -29,9 +29,9 @@ Sends a message when a value changes. The node has no input: it starts at deploy
 | | Read cyclically | PLC subscription |
 |---|---|---|
 | CPUs | all | S7-1200/1500 with S7CommPlus; S7-300/400 with S7comm |
-| Network traffic | one request for each interval | only the changes (S7CommPlus), or all values each period (S7-300/400) |
-| Shortest useful interval | the time of one read | 100 ms |
-| Uses in the PLC | nothing more | one subscription (S7CommPlus), or one more connection and a cyclic job (S7-300/400) |
+| Network traffic | one or more requests for each interval | only the changes (S7CommPlus), or all values each period (S7-300/400) |
+| Shortest interval | 10 ms, but not less than the time of one read | S7CommPlus: 100 ms is a good minimum. S7-300/400: 100 ms |
+| Uses in the PLC | nothing more | one subscription (S7CommPlus), or one more connection and one or more cyclic jobs (S7-300/400) |
 | A bad connection gives `bad` values | yes | S7-300/400: yes. S7CommPlus: **no** |
 
 Start with *read cyclically*. Change to *PLC subscription* for many tags that change seldom, or to decrease the load of the network.
@@ -44,9 +44,10 @@ correction is in the version after 1.9.0. See the
 
 ### Rules of the subscription
 
-- The first message has all tags. The next ones have only the changes.
+- After the start, the PLC sends each tag one time. Then it sends only the changes. The first values can come in more than one message: a flow that
+  needs all tags must wait until each tag is there.
 - **S7-300/400**: the CPU knows the periods 100 to 900 ms, 1 to 9 s and 10 to 90 s. Another interval becomes the next shorter one: 1500 ms becomes
-  1 s.
+  1 s. Below 100 ms it is 100 ms, and above 90 s it is 90 s.
 - **The PLC refuses the subscription** (no free resources, another CPU family): the node writes a warning and reads cyclically until the next
   deploy. It then uses the saved values of *Fast while* and *Send only values that changed*, although the form hides them.
 
@@ -73,8 +74,8 @@ A bad tag has `payload: null`, `quality: "bad"` and the text in `msg.error`.
 }
 ```
 
-- `payload` and `quality` have the last known value of **all** tags.
-- `changed` and `s7.values` have only the tags of this message. The error texts are in `s7.values`. There is no `msg.error`.
+- `payload` and `quality` have the last known value of each tag that came until now. The values stay there when the connection is lost.
+- `changed` and `s7.values` have only the tags of this message. Without *Send only values that changed*, these are all tags, also those with the same value. The error texts are in `s7.values`. There is no `msg.error`.
 - `ts` is the time after the read. With a subscription, it is the time from the PLC when the PLC sends it.
 
 ## Is the value still current?

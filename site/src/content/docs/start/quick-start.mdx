@@ -24,8 +24,8 @@ This flow only reads. You need the IP address of the PLC and one tag that you kn
    |---|---|
    | Protocol | S7CommPlus |
    | Host | the IP address of the PLC |
-   | TLS 1.3 | on (off for an S7-1200 before V4.5 and an S7-1500 before V2.9) |
-   | Password | only when the access level of the CPU needs one |
+   | TLS 1.3 | on. Off only for a first generation S7-1200 before V4.5 and an S7-1500 before V2.9 |
+   | Password | only when the access level of the CPU needs one. First [check the certificate](/node-red-contrib-s7-rust/guides/certificate/): without the check, another device can read the password |
 
    </TabItem>
    <TabItem label="S7-300/400 (S7comm)">
@@ -100,7 +100,7 @@ With one tag, `msg.payload` is the value. With more tags, it is an object with o
 | You see | Do this |
 |---|---|
 | Red status | The text is the reason. Find it in [Error messages](/node-red-contrib-s7-rust/reference/error-messages/) |
-| `null` and a warning | The connection is good, but the tag is not. Read `msg.s7.errors` |
+| `null` and a warning | The tag is bad. Set the debug node to *complete msg object* and read `msg.s7.errors`. Look also at the status of the node: a lost connection can give the same result |
 | `symbol not found` | Use [s7 info](/node-red-contrib-s7-rust/nodes/info/) → `browse` to get the exact names of the PLC |
 | `invalid address` or `object does not exist` | The DB is optimized, too short or absent: [S7-1200 and S7-1500](/node-red-contrib-s7-rust/plc/s7-1200-1500/) |
 

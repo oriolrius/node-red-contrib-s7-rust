@@ -50,7 +50,7 @@ Then restart Node-RED. The nodes are in the **network** category. [More about th
 
 | Your PLC | Protocol | In the PLC |
 |---|---|---|
-| S7-1200, S7-1500 | **S7CommPlus**: names of the project, optimized DBs | nothing. Turn on TLS in the endpoint (S7-1500 V2.9, S7-1200 V4.5 or newer) |
+| S7-1200, S7-1500 | **S7CommPlus**: names of the project, optimized DBs | nothing. Turn on TLS in the endpoint (S7-1500 V2.9 or newer, S7-1200 V4.5 or newer, each S7-1200 G2) |
 | S7-1200, S7-1500, only addresses | **S7comm** | permit PUT/GET, and turn off *Optimized block access* of the DB |
 | S7-300, S7-400, S7-200, LOGO! 8 | **S7comm**: addresses, or names that you give in the endpoint | S7-300: slot 2. S7-400: slot 3. LOGO! and S7-200: TSAPs |
 | The program sends the data (`BSEND`, `USEND`) | **S7 partner** | an S7 connection |

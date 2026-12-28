@@ -17,8 +17,7 @@
       only when a tag is bad) and <code>ms</code> (duration).</dd>
   </dl>
   <h3>Details</h3>
-  <p>All tags go in as few S7 requests as the PDU allows. Dates are ISO strings, durations are
-    numbers. 64-bit
+  <p>All tags go in as few S7 requests as the PDU allows. Dates are ISO strings, durations are numbers (a large <code>LTIME</code> can be a string). 64-bit
     integers outside ±2<sup>53</sup> are strings. When the complete request fails (no connection, timeout), there is
     no output message: use a Catch node.</p>
   <h4>Addresses</h4>

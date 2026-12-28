@@ -58,7 +58,7 @@ One message for each event:
 
 ### Alarm of an S7-300/400
 
-The payload has `id`, `state`, `kind` (for example `ALARM_SQ`), `coming` and `going`. The CPU has no texts: they are only in the STEP 7 project. The id
+The payload has `id`, `state`, `kind`, `acknowledged`, `coming` and `going`. `kind` is `ALARM_S` (for ALARM_S, SQ, D and DQ), `ALARM_8` or `NOTIFY`. The CPU has no texts: they are only in the STEP 7 project. The id
 is the message number, `0x60000001`. For `ALARM_8` it also has the signal, `0x00000005/3`.
 
 ## Acknowledge
@@ -76,7 +76,7 @@ The input message does not continue. The result comes as a new message for each 
 - `state: "acknowledged"`: done.
 - `state: "ackFailed"`: the PLC refused it. `payload.ackResult` is the code. Usual cause: the class of the alarm needs no acknowledgement.
 
-These messages have only `id`, `state` and `ackResult`. With an S7-300/400, `acknowledged` also has `kind` and `ackTime`.
+These messages have only `id`, `state` and `ackResult`. With an S7-300/400, a message `acknowledged` also has `kind`, `acknowledged` and `ackTime`.
 
 ## Status
 

@@ -3,7 +3,8 @@ title: s7 endpoint
 description: All fields of the connection to a Siemens S7 PLC, with their defaults, and how the connection works.
 ---
 
-The endpoint is a configuration node: one connection to one PLC. All nodes with the same endpoint share it. Make one endpoint for each PLC, not
+The endpoint is a configuration node for one PLC. All nodes with the same endpoint share its connection (S7comm opens one more for
+subscriptions, and one for alarms: see [Connections](/node-red-contrib-s7-rust/guides/production/#connections-of-the-plc)). Make one endpoint for each PLC, not
 one for each node.
 
 :::note
@@ -21,7 +22,7 @@ A new endpoint connects when you **deploy** it. The nodes below then show the st
 | Timeout (ms) | 5000 | Maximum time for one request |
 | Attempts | 3 | How many times the node tries a request when the **connection** fails. Not used with S7 partner |
 | Reconnect (ms) | 5000 | Time between two tries to connect |
-| Log | warn | `error`, `warn`, `info`, `debug` or `trace`. `trace` writes each frame in hexadecimal |
+| Log | warn | `error`, `warn`, `info`, `debug` or `trace`. `trace` writes the frames in hexadecimal, but not the login |
 
 ## S7CommPlus
 
@@ -49,7 +50,7 @@ A new endpoint connects when you **deploy** it. The nodes below then show the st
 | Link type | from the CPU | PG, OP or S7 Basic: the type of connection that the CPU reserves |
 | TSAP local / remote | from the CPU | Hexadecimal: `03.00`, `0300` or `0x0300`. A remote TSAP replaces rack, slot and link type |
 | PDU | 960 | The size that the node asks for, in bytes. The PLC decides the real size |
-| Gap (bytes) | 5 | Tags with a distance of 5 bytes or less go in one block. `0`: only adjacent tags. `-1`: never |
+| Gap (bytes) | 5 | Tags with a distance of 5 bytes or less go in one block, when the block fits in one PDU. `0`: only adjacent tags, or tags on the same bytes. `-1`: never |
 | Byte order | Big endian | `Little endian` turns the bytes of each number. For programs that store data in this way |
 | Tag names | | Names for the addresses. See [Tag names](/node-red-contrib-s7-rust/guides/tag-names/) |
 | Password | | S7-300/400 only: password of the protection level, up to 8 characters |

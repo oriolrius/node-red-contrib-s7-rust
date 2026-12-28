@@ -43,7 +43,8 @@ only the actions that you want.
 | Which CPU is it? | `identify`, `info` | S7comm, S7CommPlus |
 | Why did the CPU stop? | `diagBuffer` | S7-300/400 |
 | LEDs, cycle time, memory | `diagnostics` | S7comm (complete with an S7-300/400) |
-| What time is it in the PLC? | `clock`, `syncClock` | S7-300/400 |
+| What time is it in the PLC? | `clock` | S7-300/400 |
+| Set the clock of the PLC (**writes**) | `setClock`, `syncClock` | S7-300/400 |
 | Which certificate has the PLC? | `certificate` | S7CommPlus with TLS |
 | Which alarms are active now? | `alarms` | S7CommPlus, S7-300/400 |
 

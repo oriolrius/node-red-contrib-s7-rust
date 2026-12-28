@@ -33,6 +33,9 @@ The bytes are the memory of the send area of the PLC: big endian, with the offse
 
 - The PLC can send only while Node-RED is connected. If not, `BSEND` ends with `ERROR` and a `STATUS`: handle it in the program.
 - Each brcv node of the endpoint gets each block that agrees with its R_ID.
+- An acknowledged block is in the memory of Node-RED, not yet in your data base. It is lost when Node-RED stops, and when more than 1000 blocks wait for a
+  node. For data that must not be lost, let your flow confirm it to the PLC program (a write of the number of the block) after it is stored.
+- Blocks that come before a brcv node is ready wait (at most 100). The **first** brcv node of the endpoint gets them; the ones that do not agree with its R_ID are lost.
 
 ## Send a block: s7 bsend
 

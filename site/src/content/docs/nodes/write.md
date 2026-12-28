@@ -69,8 +69,8 @@ write failed: DB99.DBW0: item return code 0x0a: object does not exist or length 
 
 ![What s7 write does with a value that does not fit, a lost answer and a refused tag](../../../assets/diagrams/write-result.svg)
 
-- **More tags are not one transaction.** When the PLC refuses one tag, the others are written. The node does not put the old values back.
-- **`not confirmed`**: the node sent the write, but no answer came. The PLC can have the new value. The node does not send it again, because a
+- **More tags are not one transaction.** When the PLC refuses one tag, the others are written. Of a refused structure or a long array, a part can be written. The node does not put the old values back.
+- **`not confirmed`**: the result is not known. The connection was lost, and the PLC can have the new value or the old one. The node does not send it again, because a
   repeated command can do damage. Read the tag, then decide.
 - A large write can need more than one request. The PLC program can run between them.
 

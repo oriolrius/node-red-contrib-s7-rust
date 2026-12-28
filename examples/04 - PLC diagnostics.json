@@ -3,7 +3,7 @@
     "id": "c4",
     "type": "comment",
     "name": "Diagnostics with s7 info",
-    "info": "status: connection state and latency (no PLC request).\ncpuState: RUN or STOP.\nidentify: order number and firmware (S7comm).\ndiagnostics: LEDs, cycle time, protection level, memory (S7comm; most of it S7-300/400).\ndiagBuffer: the last entries of the diagnostic buffer (S7-300/400).\nmsg.action overrides the action of the node.\nSet \"CPU\" in the endpoint to your PLC. An S7-1200/1500 has no diagBuffer and only a part of diagnostics.",
+    "info": "status: connection state and latency (no PLC request).\ncpuState: {state, code}. state is RUN, STOP, STARTUP or unknown.\nidentify: order number and firmware (S7comm).\ndiagnostics: LEDs, cycle time, protection level, memory (S7comm; most of it S7-300/400).\ndiagBuffer: the last entries of the diagnostic buffer (S7-300/400).\nmsg.action overrides the action of the node.\nSet \"CPU\" in the endpoint to your PLC. An S7-1200/1500 has no diagBuffer and only a part of diagnostics.",
     "x": 200,
     "y": 40,
     "wires": []

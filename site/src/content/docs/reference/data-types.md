@@ -20,7 +20,7 @@ description: How each S7 data type looks in JavaScript, for read and write, with
 | Array | array | `[1, 2, 3]` |
 | Structure, DB | object | `{ "speed": 12.5 }` |
 
-With S7comm, an array with one element (`[1]`) gives the value, not an array.
+An address with `[1]` gives the value, not an array.
 
 ## Write
 
@@ -35,7 +35,8 @@ The node accepts the same forms as in the table, and:
 | Time, S5Time, LTime | a text: `"T#1m30s"`, `"1m30s"`, `"500ms"` |
 | TOD, LTOD | a text: `"12:30:00"` |
 
-- A value that does not fit is an error, and the node does not send it. Nothing is cut or rounded to the limit.
+- A value out of the range is an error, and the node does not send it.
+- A duration loses the digits that the type cannot hold: Time has steps of 1 ms, and S5Time has steps of 10 ms or more (see [S5Time](#s5time)).
 - An array needs the exact number of elements.
 - String and Char have only Latin-1 characters. For other characters, use WString.
 - For an LInt beyond ±2<sup>53</sup>, send a text or a `BigInt`. A JavaScript number has already lost digits.
@@ -46,12 +47,12 @@ Up to version 1.9.0, a text with a leading zero is an octal number: `"010"` writ
 
 ## Date and time
 
-The types DT and DTL have no time zone in the PLC. The two protocols handle this in different ways:
+The types DT and DTL have no time zone in the PLC. The way to the value decides what the node does:
 
-| Type | S7comm | S7CommPlus |
+| Type | Address (both protocols), or tag name of the endpoint | Symbol of the PLC (S7CommPlus) |
 |---|---|---|
 | DT, DTL | the PLC time is in the time zone of the **Node-RED host** | the PLC time as it is, with `Z` at the end |
-| `dtz`, `dtlz` (addresses) | the PLC time is UTC | as S7comm |
+| `dtz`, `dtlz` | the PLC time is UTC | |
 | LDT | UTC | UTC |
 | Date | midnight, UTC | midnight, UTC |
 
@@ -59,11 +60,11 @@ Example: a DTL in the PLC has `12:00`, and Node-RED is in Madrid (winter, UTC+1)
 
 | Access | You read |
 |---|---|
-| S7comm, `DB1.DBB0:dtl` | `2026-12-28T12:00:00+01:00` |
-| S7CommPlus, `"Line1".time` | `2026-12-28T12:00:00Z` |
+| Address, `DB1.DBB0:dtl` | `2026-12-28T12:00:00+01:00` |
+| S7CommPlus symbol, `"Line1".time` | `2026-12-28T12:00:00Z` |
 
 :::danger
-With S7CommPlus, the `Z` is not a conversion. When the PLC writes **local** time in a DTL, the text is wrong by the offset of the time zone. The best solution is to keep UTC in the PLC, with
+With an S7CommPlus symbol, the `Z` is not a conversion. When the PLC writes **local** time in a DTL, the text is wrong by the offset of the time zone. The best solution is to keep UTC in the PLC, with
 `RD_SYS_T`. If you cannot, remove the `Z` and use the text as local time.
 :::
 
@@ -85,7 +86,7 @@ A value that a number cannot hold exactly comes as a text.
 
 ## S5Time
 
-The PLC stores three digits and a base (10 ms, 100 ms, 1 s or 10 s). The node uses the smallest base that can hold the value. The maximum is 9990 s.
+The PLC stores three digits and a base (10 ms, 100 ms, 1 s or 10 s). The node uses the smallest base that can hold the value, and cuts the rest: 15 ms becomes 10 ms, 9 ms becomes 0, and 12.34 s becomes 12.3 s. The maximum is 9990 s.
 
 ## Which CPU has which types?
 

@@ -19,7 +19,13 @@ If you are not sure, use the pinned fingerprint.
 
 ## Pin the fingerprint
 
-1. In the endpoint, turn on **TLS 1.3**. Leave **PLC certificate** at *not checked*. **Deploy**.
+:::caution[Set the check before the password]
+An endpoint without a check sends its login to the device that answers. For the first contact, use an endpoint **without user and password**, and no
+flow that writes. Fill in the password after step 5.
+:::
+
+1. In the endpoint, turn on **TLS 1.3**. Leave **PLC certificate** at *not checked*, and **User** and **Password** empty. **Deploy**. The
+   endpoint connects also when the CPU needs a password: then only the reads fail.
 2. Open the endpoint again and select **Read from the PLC**.
 
    ![The certificate of the PLC in the endpoint form](../../../assets/shots/certificate.png)
@@ -27,13 +33,15 @@ If you are not sure, use the pinned fingerprint.
 3. Compare the SHA-256 with the certificate in TIA Portal: CPU properties → **Protection & Security** → **Certificate manager**. Do not skip this: the certificate
    that you see now can be from another device.
 4. Select **Use this certificate**. It fills in the fingerprint and the PEM text. It does not turn on the check.
-5. Set **PLC certificate** to *pinned fingerprint*. Deploy.
+5. Set **PLC certificate** to *pinned fingerprint*. Deploy. Now you can fill in the password.
+
+When you already have the fingerprint from TIA Portal, write it in **SHA-256** and start at step 5.
 
 ## Trust the CA of the project
 
 1. In TIA Portal, use the global security settings for the certificate manager, and let the CA of the project sign the certificates of the PLCs.
 2. Export the CA certificate in PEM format.
-3. In the endpoint, set **PLC certificate** to *trusted certificate or project CA* and paste the PEM text.
+3. In the endpoint, turn on **TLS 1.3**, set **PLC certificate** to *trusted certificate or project CA* and paste the PEM text.
 4. The certificate must contain the **Host** of the endpoint. When Node-RED uses another address (NAT, DNS name), write the name or IP address of the certificate in
    **Certificate name**.
 

@@ -24,6 +24,8 @@ You need an [S7 connection](/node-red-contrib-s7-rust/plc/s7-connection/) and an
 | `msg.rid`, `msg.topic` | the R_ID, as a number and as a text |
 | `msg.ts` | the time when Node-RED got it |
 
+More than 1000 messages that wait for a node are lost. Data that comes before a urcv node is ready goes to the first urcv node (at most 100 messages).
+
 ## Send: s7 usend
 
 | `msg.payload` | Goes to |
