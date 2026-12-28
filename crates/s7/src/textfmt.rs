@@ -17,31 +17,27 @@ fn range(what: &str, s: &str) -> Error {
     local(format!("{what} {} out of range", quote(s.as_bytes())))
 }
 
-/// Digits of an unsigned number with base prefixes (0x, 0o, 0b, leading 0 = octal)
+/// Digits of an unsigned number with base prefixes (0x, 0o, 0b; leading zeros are decimal)
 /// and underscores (only allowed with base 0 prefixes, between digits).
 fn parse_magnitude(what: &str, orig: &str, s: &str) -> Result<u128> {
     if s.is_empty() {
         return Err(syntax(what, orig));
     }
     let b = s.as_bytes();
-    let (base, mut digits, prefixed) = if b.len() >= 2 && b[0] == b'0' {
+    let (base, digits, prefixed) = if b.len() >= 2 && b[0] == b'0' {
         match b[1] {
             b'x' | b'X' => (16u32, &s[2..], true),
             b'o' | b'O' => (8, &s[2..], true),
             b'b' | b'B' => (2, &s[2..], true),
-            _ => (8, &s[1..], true),
+            _ => (10, s, false),
         }
     } else {
         (10, s, false)
     };
-    if digits.is_empty() && base != 8 {
+    if digits.is_empty() {
         return Err(syntax(what, orig));
     }
-    if digits.is_empty() {
-        digits = "0";
-    }
-    // underscores: allowed only with a prefix (base 0), never doubled or trailing
-    // "0_1" (octal with leading 0) is fine, "0x_1" too
+    // underscores: allowed only with a prefix, never doubled or trailing ("0x_1" is fine)
     if digits.contains('_') && (!prefixed || digits.ends_with('_') || digits.contains("__") || base == 10) {
         return Err(syntax(what, orig));
     }
@@ -774,7 +770,10 @@ mod tests {
     #[test]
     fn ints_format() {
         assert_eq!(parse_uint("0x1234", 16).unwrap(), 0x1234);
-        assert_eq!(parse_uint("010", 8).unwrap(), 8);
+        assert_eq!(parse_uint("010", 8).unwrap(), 10);
+        assert_eq!(parse_uint("08", 8).unwrap(), 8);
+        assert_eq!(parse_int("-010", 16).unwrap(), -10);
+        assert_eq!(parse_uint("0o10", 8).unwrap(), 8);
         assert_eq!(parse_int("-1234", 16).unwrap(), -1234);
         assert_eq!(parse_int("-32768", 16).unwrap(), -32768);
         assert!(parse_int("32768", 16).is_err());

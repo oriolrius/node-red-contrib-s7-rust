@@ -394,7 +394,10 @@ fn formatting_helpers() {
     assert_eq!(parse_int("0x10", 8), Some(16));
     assert_eq!(parse_int("-129", 8), None);
     assert_eq!(parse_uint("0b101", 8), Some(5));
-    assert_eq!(parse_uint("010", 8), Some(8));
+    assert_eq!(parse_uint("010", 8), Some(10));
+    assert_eq!(parse_uint("08", 8), Some(8));
+    assert_eq!(parse_int("-010", 16), Some(-10));
+    assert_eq!(parse_uint("0o10", 8), Some(8));
     assert_eq!(quote("a\"b\n"), "\"a\\\"b\\n\"");
     let t = DateTime::from_civil(2024, 2, 29, 1, 2, 3, 400_000_000);
     assert_eq!(t.format_plc(), "2024-02-29T01:02:03.4");
