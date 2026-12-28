@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-28
+
 ### Fixed
 
 - S7CommPlus: the endpoint connects to an S7-1200 G2 or S7-1500 whose access control is disabled
@@ -18,6 +20,11 @@ All notable changes to this project are documented here. The format follows
   variables of these types: a tag with such a type reads the 8 bytes at the address.
 - S7comm tag names: sources of TIA Portal for an S7-300/400 with `TON`, `TP`, `TOF`, `CTU`, `CTD` or `CTUD` in
   an FB. Before, the instance DB gave "type TON is not supported".
+
+### Changed
+
+- S7comm tag names with an S7-300/400: a DB of `TON`, `TP`, `TOF`, `CTU`, `CTD` or `CTUD` gives an error when the
+  symbol table gives this name to another block than the standard SFB.
 
 ### Tested
 
@@ -478,7 +485,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.5.0...v1.6.0
