@@ -24,10 +24,13 @@ Search this page for a part of your text. The texts are in English in all langua
 |---|---|---|
 | `Connection refused` | The device answers, but port 102 is closed | Is it the address of the PLC? With a CP: is it configured? |
 | `timeout`, `timed out` | Nothing answers | Address, network, firewall, the PLC is off |
+| `recv CC (check rack/slot/TSAP): …`, `not a Connect Confirm: …` | The device answers, but refuses the S7 connection. Usual cause: a wrong rack, slot or TSAP, or no free connection | Correct the field **CPU**, and the slot from the hardware configuration |
 | `Connection reset by peer` with S7CommPlus | The PLC closed the connection. Usual cause: it accepts only TLS | Turn on **TLS 1.3** |
 | `the PLC refused the session without TLS …` | The CPU accepts only TLS | Turn on **TLS 1.3** |
 | `the check of the PLC certificate needs TLS: turn on TLS` | The certificate check is set, but TLS is off | Turn on TLS, or set *not checked* |
-| `TLS: …` with a fingerprint | The certificate is not the expected one | See [a new certificate](/node-red-contrib-s7-rust/guides/certificate/#when-the-plc-gets-a-new-certificate) |
+| `the PLC certificate (…) does not match the fingerprint in the endpoint` | The PLC has another certificate, or another device answers | See [a new certificate](/node-red-contrib-s7-rust/guides/certificate/#when-the-plc-gets-a-new-certificate) |
+| `the PLC certificate (…) is not signed by a trusted certificate` | The certificate or the CA in the endpoint is not the correct one | Export it again from TIA Portal |
+| `the PLC certificate (…) is not valid for this name (name …)` | The certificate does not contain the host, for example with NAT | Fill in **Certificate name** with a name or an IP address of the certificate |
 | `legitimation refused (access denied)` | Wrong password or user | Correct them in the endpoint |
 | `the new legitimation needs a TLS session` | This firmware accepts a login only with TLS | Turn on **TLS 1.3** |
 | `legitimation not supported for …` | The firmware is too old for the login | Remove the password, and use an access level that needs none |
@@ -41,8 +44,10 @@ Search this page for a part of your text. The texts are in English in all langua
 | `item return code 0x0a: object does not exist or length error` | The DB does not exist, or it is too short | Is the DB in the PLC? Is the number correct? |
 | `item return code 0x03: illegal object access` | The CPU does not permit the access | PUT/GET, access level |
 | `item return code 0x04: protection error` | The variable or the CPU is protected | Access level, password |
+| `S7 error class 0x81 (application relationship) code 0x04 …` | S7-1200/1500 with S7comm: PUT/GET is not permitted | Permit PUT/GET, or use S7CommPlus |
 | `item return code 0x06: data type not supported` | The CPU does not have this area or type | Use another address |
 | `symbol not found: …` | The PLC has no such name, or does not show it | Copy the name from `browse`. Is *Accessible from HMI* on? |
+| `unbalanced quote in "…"` | A quotation mark is missing in the name | Write `"DB name".member` |
 | `bit writes are not supported by byte-area access` | S7CommPlus cannot write a bit by its address | Use the name of the PLC tag |
 | `S5 timers/counters are not reachable over S7CommPlus` | | Use S7comm, or copy the value to a DB |
 
@@ -63,6 +68,7 @@ Search this page for a part of your text. The texts are in English in all langua
 | Text | Meaning | Do this |
 |---|---|---|
 | `write failed: <tag>: …` | These tags were not written. The others were | Look at the text after the tag |
+| `… is not a Latin-1 character (use WSTRING or WCHAR)`, `STRING is Latin-1, use WSTRING` | The text has a character that a String cannot hold, for example `€` | Remove it, or use a WString in the PLC |
 | `not confirmed (the PLC can have done it; not sent again)` | The connection was lost after the write | Read the tag, then decide: [Handle errors](/node-red-contrib-s7-rust/guides/errors/#a-write-that-is-not-confirmed) |
 
 ## Installation
