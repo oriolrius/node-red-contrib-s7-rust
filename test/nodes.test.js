@@ -145,6 +145,17 @@ test('S7comm: read, write and watch', async () => {
   assert.deepEqual(watched.slice(before).map((m) => [m.topic, m.payload]), [['MW40:int', 42]]);
 });
 
+test('S7comm: a typed array is a value, not an object with tags', async () => {
+  const [host, port] = fakes.startFakeS7(960).split(':');
+  await load({ host, port, cpu: '1500' }, [
+    { id: 'w', type: 's7rs-write', tag: '' },
+    { id: 'r', type: 's7rs-read', tags: 'MB60[3]:byte\nMW64[2]:int', output: 'array' },
+  ]);
+  await ask('w', { topic: 'MB60[3]:byte', payload: new Uint8Array([1, 2, 250]) });
+  await ask('w', { payload: { 'MW64[2]:int': new Int16Array([-5, 7]) } });
+  assert.deepEqual((await ask('r', {})).payload, [[1, 2, 250], [-5, 7]]);
+});
+
 test('S7comm: info actions and conditional watch rate', async () => {
   const [host, port] = fakes.startFakeS7(960).split(':');
   await load({ host, port, cpu: '1500' }, [

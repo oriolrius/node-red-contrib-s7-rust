@@ -16,7 +16,9 @@ use crate::textfmt::{duration_string, DateTime};
 use crate::tls::{CertVerify, NssKeyLog, SharedBuf, TlsOptions};
 use crate::value::Value;
 use crate::wire::{Reader, Writer};
-use crate::{decode_alarm, AlarmSubOptions, Client, Error, Group, Options, Shape, Symbol, OP_STATE_RUN, OP_STATE_STOP};
+use crate::{
+    decode_alarm, AlarmSubOptions, Client, Error, Group, Level, Logger, Options, Shape, Symbol, TraceFn, OP_STATE_RUN, OP_STATE_STOP,
+};
 
 fn dial(f: &FakePlc, mut o: Options) -> Client {
     o.addr = f.addr();
@@ -539,6 +541,24 @@ fn legacy_legitimation_fake() {
         assert!(s.model.legit_ok && s.model.legit_kind == "legacy", "legitimation ok={} kind={}", s.model.legit_ok, s.model.legit_kind);
     }
     assert_eq!(c.protection_level().unwrap(), ACCESS_FULL);
+    // the trace has no data of the login: the challenge and the response give SHA1(password)
+    let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let l2 = log.clone();
+    let logger: Arc<dyn Logger> = Arc::new(move |_: Level, m: &str| l2.lock().unwrap().push(m.to_string()));
+    let seen = Arc::new(std::sync::Mutex::new(0usize));
+    let s2 = seen.clone();
+    let trace: TraceFn = Arc::new(move |_, _| *s2.lock().unwrap() += 1);
+    f.lock().model.legit_ok = false;
+    f.lock().model.protection = ACCESS_HMI;
+    let c = dial(&f, Options { password: "s3cret".into(), logger: Some(logger), trace: Some(trace), ..Default::default() });
+    assert!(f.lock().model.legit_ok);
+    let n = *seen.lock().unwrap();
+    let lines = log.lock().unwrap().clone();
+    assert_eq!(lines.iter().filter(|m| m.ends_with("(login, not shown)")).count(), 4, "{lines:?}");
+    assert_eq!(lines.iter().filter(|m| m.starts_with("s7plus: > ") || m.starts_with("s7plus: < ")).count(), n + 4, "{lines:?}");
+    // the trace works again after the login
+    c.protection_level().unwrap();
+    assert_eq!(*seen.lock().unwrap(), n + 2);
     // FW V3 (no TLS, below the reference's minimum): refused locally
     let f2 = FakePlc::start().unwrap();
     f2.lock().model.protection = ACCESS_HMI;
@@ -547,6 +567,47 @@ fn legacy_legitimation_fake() {
         Err(e) => assert!(e.to_string().contains("not supported"), "FW V3 legitimation: {e}"),
         Ok(_) => panic!("FW V3 legitimation accepted"),
     }
+}
+
+#[test]
+fn login_not_in_trace_fake() {
+    let f = FakePlc::start().unwrap();
+    {
+        let mut s = f.lock();
+        s.paom = "1;6ES7 214-1AG40-0XB0 ;V4.5".into();
+        s.model.protection = ACCESS_HMI;
+        s.model.password = "s3cret".into();
+    }
+    let seen = Arc::new(std::sync::Mutex::new(Vec::<(u16, Vec<u8>)>::new()));
+    let s2 = seen.clone();
+    let trace: TraceFn = Arc::new(move |_, m| s2.lock().unwrap().push((m.function, m.body.clone())));
+    // logins at the same time: one that ends does not show the messages of another
+    let c = dial(&f, Options { trace: Some(trace), timeout: Duration::from_millis(300), ..Default::default() });
+    seen.lock().unwrap().clear();
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| {
+                for _ in 0..50 {
+                    assert!(matches!(c.legitimate("wrong", ""), Err(Error::AccessDenied(_))));
+                }
+            });
+        }
+    });
+    // only the protection level (attribute 1842, 0x8e32) and its short reply
+    let level_only = |body: &[u8]| body.len() < 20 || body.windows(2).any(|w| w == [0x8e, 0x32]);
+    let msgs = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(msgs.len(), 8 * 50 * 2);
+    assert!(msgs.iter().all(|(func, body)| *func == FN_GET_VAR_SUB_STREAMED && level_only(body)));
+    // a challenge that comes after the time-out is not in the trace of the next request
+    f.lock().model.challenge_delay = Duration::from_millis(400);
+    let e = c.legitimate("s3cret", "").unwrap_err();
+    assert!(e.is_timeout(), "{e}");
+    f.lock().model.challenge_delay = Duration::ZERO;
+    let ch = f.lock().model.challenge.clone();
+    assert_eq!(c.protection_level().unwrap(), ACCESS_HMI);
+    let msgs = std::mem::take(&mut *seen.lock().unwrap());
+    assert_eq!(msgs.len(), 4, "{msgs:?}");
+    assert!(ch.len() == 20 && !msgs.iter().any(|(_, body)| body.windows(20).any(|w| w == ch)), "{msgs:?}");
 }
 
 #[test]

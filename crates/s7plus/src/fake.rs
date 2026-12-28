@@ -94,6 +94,8 @@ pub struct FakeModel {
     pub password: String,
     pub user: String,
     pub challenge: Vec<u8>,
+    /// Time before the answer with the challenge.
+    pub challenge_delay: Duration,
     pub legit_ok: bool,
     pub legit_kind: String,
     pub dais: Vec<Object>,
@@ -827,6 +829,10 @@ impl Fake {
                 None
             }
         };
+        if attr == ATTR_SESS_REQUEST {
+            let d = self.st().model.challenge_delay;
+            thread::sleep(d);
+        }
         let mut w = Writer::new();
         match v {
             Some(v) => {
@@ -1378,6 +1384,7 @@ impl FakeModel {
             password: String::new(),
             user: String::new(),
             challenge: Vec::new(),
+            challenge_delay: Duration::ZERO,
             legit_ok: false,
             legit_kind: String::new(),
             dais: Vec::new(),

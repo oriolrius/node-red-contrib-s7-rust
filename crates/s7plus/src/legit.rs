@@ -5,7 +5,7 @@ use std::fmt;
 
 use aes::cipher::{BlockCipherEncrypt, KeyInit};
 
-use crate::client::Client;
+use crate::client::{Client, Conn};
 use crate::error::{Error, Result};
 use crate::ids::*;
 use crate::plcvalue::bytes_of;
@@ -217,8 +217,7 @@ impl Client {
 
     /// Reads the 20-byte legitimation challenge (session attribute 303).
     pub fn challenge(&self) -> Result<Vec<u8>> {
-        let v = self.get_var_sub_streamed(self.session(), ATTR_SESS_REQUEST)?;
-        bytes_of(&v).ok_or_else(|| Error::proto(format!("challenge is {v}")))
+        challenge_of(&self.get_var_sub_streamed(self.session(), ATTR_SESS_REQUEST)?)
     }
 
     /// Logs in with a password (and a username for the new login), like the
@@ -233,22 +232,34 @@ impl Client {
         if lvl <= ACCESS_FULL || password.is_empty() {
             return Ok(());
         }
-        let ch = self.challenge()?;
-        let session = self.session();
-        let e = if mode == LegitMode::Legacy {
-            let resp = legacy_response(password, &ch)?;
-            self.set_variable(session, ATTR_SESS_RESPONSE, &Value::usint_array(&resp))
-        } else {
-            let mut c = self.conn();
-            let secret =
-                c.oms_secret.clone().ok_or_else(|| Error::proto("the new legitimation needs a TLS session (OMS exporter secret)"))?;
-            let (ct, next) = new_legitimation_response(&legitimation_payload(password, username), &secret, &ch)?;
-            c.oms_secret = Some(next);
-            c.set_variable(session, ATTR_LEGITIMATE, &Value::blob(ct))
-        };
-        match e {
-            Err(Error::Return { ret, .. }) => Err(Error::AccessDenied(ret)),
-            other => other,
-        }
+        // no trace: the legacy response is SHA1(password) XOR the challenge.
+        // One lock for the whole login: another one cannot turn the trace on
+        let mut c = self.conn();
+        c.hide_trace = true;
+        let r = login(&mut c, mode, password, username);
+        c.hide_trace = false;
+        r
     }
+}
+
+fn login(c: &mut Conn, mode: LegitMode, password: &str, username: &str) -> Result<()> {
+    let session = c.session;
+    let ch = challenge_of(&c.get_var_sub_streamed(session, ATTR_SESS_REQUEST)?)?;
+    let e = if mode == LegitMode::Legacy {
+        let resp = legacy_response(password, &ch)?;
+        c.set_variable(session, ATTR_SESS_RESPONSE, &Value::usint_array(&resp))
+    } else {
+        let secret = c.oms_secret.clone().ok_or_else(|| Error::proto("the new legitimation needs a TLS session (OMS exporter secret)"))?;
+        let (ct, next) = new_legitimation_response(&legitimation_payload(password, username), &secret, &ch)?;
+        c.oms_secret = Some(next);
+        c.set_variable(session, ATTR_LEGITIMATE, &Value::blob(ct))
+    };
+    match e {
+        Err(Error::Return { ret, .. }) => Err(Error::AccessDenied(ret)),
+        other => other,
+    }
+}
+
+fn challenge_of(v: &Value) -> Result<Vec<u8>> {
+    bytes_of(v).ok_or_else(|| Error::proto(format!("challenge is {v}")))
 }
