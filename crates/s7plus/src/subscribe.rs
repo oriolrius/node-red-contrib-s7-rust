@@ -321,7 +321,16 @@ impl Subscription {
         if let Some(tick) = m.body.get(CREDIT_TICK_OFFSET) {
             if self.credit >= 0 && (self.credit as u8).wrapping_sub(*tick) <= 1 {
                 self.credit = ((self.credit as i32 + self.step as i32) % 255) as i16;
-                conn.set_variable_no_reply(self.object_id, ATTR_SUB_CREDIT_LIMIT, &Value::int(self.credit))?;
+                conn.set_variable_no_reply(self.object_id, ATTR_SUB_CREDIT_LIMIT, &Value::int(self.credit)).map_err(|e| {
+                    // a time-out here is not an idle wait: the PLC does not have the new
+                    // limit (or only a part of the request), so the connection is lost
+                    if e.is_timeout() {
+                        let text = "the renewal of the subscription credit timed out";
+                        Error::Io(std::io::Error::new(std::io::ErrorKind::BrokenPipe, text))
+                    } else {
+                        e
+                    }
+                })?;
             }
         }
         decode_notification(&m.body)

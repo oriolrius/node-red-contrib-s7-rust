@@ -427,6 +427,24 @@ fn subscription_credit_wraps() {
     sub.close(&c).unwrap();
 }
 
+// A renewal that times out must not look like an idle wait: the callers ignore
+// time-outs, and the PLC sends nothing more without the new limit.
+#[test]
+fn subscription_credit_write_fails() {
+    let f = FakePlc::start().unwrap();
+    let c = dial(&f, Options::default());
+    let speed = c.resolve_tag("Speed").unwrap();
+    let mut sub =
+        c.subscribe(std::slice::from_ref(&speed.addr), SubOptions { cycle_ms: 10, credit_limit: 3, ..Default::default() }).unwrap();
+    c.conn().no_reply_error = Some(std::io::ErrorKind::TimedOut);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut n = 0;
+    let e = sub.run(&c, Duration::from_millis(50), &stop, |_| n += 1).unwrap_err();
+    assert!(matches!(e, Error::Io(_)) && !e.is_timeout(), "{e}");
+    assert!(e.to_string().contains("credit"), "{e}");
+    assert_eq!(n, 1, "the notification with the tick 2 renews the limit 3");
+}
+
 // S7-1500 FW V4.x (PLCSIM S4.1): with cycle time 0 only the first
 // notification comes; with a cycle time the changes come too.
 #[test]
