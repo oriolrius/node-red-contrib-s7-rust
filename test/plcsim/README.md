@@ -1,7 +1,7 @@
 # PLCSIM test program
 
 The test program of the live tests against PLCSIM Advanced: the blocks, how to load them,
-and eleven Node-RED scripts. `npm test` does not use them (it uses the fake PLCs).
+and eleven scripts. `npm test` does not use them (it uses the fake PLCs).
 
 > **The scripts write to the PLC. Use them only with a simulator.** `live_cyclic.js`, `live_alarms300.js`,
 > `live_alarms400.js` and `live_memory.js` take the address from the command line and ignore `PLC_HOST`. Without an
@@ -97,11 +97,18 @@ To export the program again after a change: `ExportBlocksAsDocuments` to this di
 
 ## Scripts
 
-Build the test addon first (`npm run test:node` builds `test/.bin/s7napi-test.node`). The scripts
-load the real nodes in a Node-RED runtime (node-red-node-test-helper). `PLC_HOST` sets the PLC
+Build the test addon first (`npm run test:node` builds `test/.bin/s7napi-test.node`). `live_watch.js`, `live_alarms.js`,
+`live_usend.js`, `live_partner.js` and `live_cert.js` load the real nodes in a Node-RED runtime (node-red-node-test-helper).
+The other scripts use the addon without Node-RED. `PLC_HOST` sets the PLC
 address (default 192.168.0.1) of the scripts that have no `[host]` in the table. `live_names.js` has other defaults: 192.168.0.2 with `1200`, and
-192.168.0.10 with `300` and `300tia`. `live_cyclic.js`, `live_memory.js`, `live_alarms300.js` and `live_alarms400.js` load the addon
-of `npm run build`, or the one in `S7RS_NAPI` (for example `S7RS_NAPI=test/.bin/s7napi-test.node`).
+192.168.0.10 with `300` and `300tia`. `live_struct.js` and `live_names.js` find the test addon themselves.
+`live_cyclic.js`, `live_memory.js`, `live_alarms300.js` and `live_alarms400.js` load the addon
+of `npm run build`, or the one in `S7RS_NAPI`. That must be an absolute path. From the root of the repository:
+
+```sh
+S7RS_NAPI="$PWD/test/.bin/s7napi-test.node" node test/plcsim/live_cyclic.js 192.168.0.10
+```
+
 
 | Script | What it does |
 |---|---|

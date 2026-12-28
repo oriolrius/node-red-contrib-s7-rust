@@ -16,7 +16,7 @@ The state of the endpoint. It asks nothing of the PLC.
 | Field | Content |
 |---|---|
 | `state`, `detail` | `connected`, `connecting`, `faulted` or `disconnected`; the PDU, the CPU or the error |
-| `reconnects` | how many times the connection opened again |
+| `reconnects` | how many times the endpoint lost its connection and started to connect again. It counts also while the PLC is still offline |
 | `requests`, `errors` | counters since the deploy (not with S7 partner) |
 | `p50ms`, `p95ms`, `p99ms` | request times: 95 % of the requests are faster than `p95ms` (not with S7 partner) |
 | `rate1m` | requests in each second, average of one minute (not with S7 partner) |

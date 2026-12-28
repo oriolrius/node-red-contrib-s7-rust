@@ -15,7 +15,8 @@ A flow that works on your desk also needs an answer to three questions: is the t
 
 s7 info, s7 bsend and s7 usend: an error always goes to the **catch** node.
 
-**s7 watch without a connection**: with *read cyclically*, and with a subscription of an S7-300/400, each tag comes one time with `quality: "bad"`. With a
+**s7 watch without a connection**: with *read cyclically*, and with a subscription of an S7-300/400, the tags come with `quality: "bad"`. They can come
+more than one time during one failure: again when the text of the error changes, and in each interval when *Send only values that changed* is off. With a
 subscription of S7CommPlus **nothing** comes.
 
 ### Catch and status nodes

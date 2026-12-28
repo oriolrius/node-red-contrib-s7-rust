@@ -18,7 +18,8 @@ If you know Node-RED but not PLCs, read this first.
 | Optimized DB | The PLC decides where each variable is, thus there are no addresses: use the name |
 | Standard DB | Each variable has a fixed offset in bytes: you can use the address |
 
-**Addresses overlap.** A number after the letter is always a **byte**, also for words:
+**Addresses overlap.** In `I`, `Q`, `M` and in a DB, the number after the size letter (`B`, `W`, `D`) is always a **byte**, also for words. Timers and
+counters (`T5`, `C3`) are different: they have a number, not a byte.
 
 ```text
 MD10  =  MW10       +  MW12

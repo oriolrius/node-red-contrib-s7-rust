@@ -15,7 +15,7 @@ Sends a message when a value changes. The node has no input: it starts at deploy
 | Tags | | One [address or name](/node-red-contrib-s7-rust/reference/addresses/) in each line |
 | Mode | read cyclically | Who starts: Node-RED or the PLC. See below |
 | Interval (ms) | 1000 | Time between two reads, or the cycle of the subscription. A value below 10 becomes 1000 |
-| Fast while | | A tag, and an interval (100 ms). While the tag is true or not zero, the node uses this interval. One simple variable, not a structure. An interval below 10 becomes 1000 |
+| Fast while | | A tag, and an interval (100 ms). While the tag is true or not zero, the node uses this interval. One simple variable, not a structure. An interval of 1 to 9 becomes 1000, and 0 becomes 100 |
 | Send only values that changed | on | Off: a message after each read |
 | Output | one message per tag | One message for each tag, or one message with all tags |
 | Topic | name of the node, or `s7` | Topic of the message with all tags |
@@ -44,7 +44,8 @@ correction is in the version after 1.9.0. See the
 
 ### Rules of the subscription
 
-- After the start, the PLC sends each tag one time. Then it sends only the changes. The first values can come in more than one message: a flow that
+- After the start, each tag comes one time. Then the node sends only the changes: an S7-1200/1500 sends
+  only these, and an S7-300/400 sends all values each period and the node compares them. The first values can come in more than one message: a flow that
   needs all tags must wait until each tag is there.
 - **S7-300/400**: the CPU knows the periods 100 to 900 ms, 1 to 9 s and 10 to 90 s. Another interval becomes the next shorter one: 1500 ms becomes
   1 s. Below 100 ms it is 100 ms, and above 90 s it is 90 s.

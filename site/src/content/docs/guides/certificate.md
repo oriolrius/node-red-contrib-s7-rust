@@ -35,7 +35,8 @@ flow that writes. Fill in the password after step 5.
 4. Select **Use this certificate**. It fills in the fingerprint and the PEM text. It does not turn on the check.
 5. Set **PLC certificate** to *pinned fingerprint*. Deploy. Now you can fill in the password.
 
-When you already have the fingerprint from TIA Portal, write it in **SHA-256** and start at step 5.
+When you already have the fingerprint from TIA Portal, steps 1 to 4 are not necessary: turn on **TLS 1.3**, set **PLC certificate** to *pinned fingerprint* (then the
+field **SHA-256** shows), and write the fingerprint. Deploy. Then fill in the password.
 
 ## Trust the CA of the project
 

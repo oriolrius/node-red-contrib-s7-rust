@@ -44,7 +44,7 @@ Search this page for a part of your text. The texts are in English in all langua
 | `item return code 0x0a: object does not exist or length error` | The DB does not exist, or it is too short | Is the DB in the PLC? Is the number correct? |
 | `item return code 0x03: illegal object access` | The CPU does not permit the access | PUT/GET, access level |
 | `item return code 0x04: protection error` | The variable or the CPU is protected | Access level, password |
-| `S7 error class 0x81 (application relationship) code 0x04 …` | S7-1200/1500 with S7comm: PUT/GET is not permitted | Permit PUT/GET, or use S7CommPlus |
+| `S7 error class 0x81 (application relationship) code 0x04 …` | The CPU does not support this function. On a read or write of an S7-1200/1500 with S7comm, the usual cause is that PUT/GET is not permitted | Look at the PUT/GET option and the access level in TIA Portal before you change them. S7CommPlus does not need PUT/GET. For another function: the CPU does not have it |
 | `item return code 0x06: data type not supported` | The CPU does not have this area or type | Use another address |
 | `symbol not found: …` | The PLC has no such name, or does not show it | Copy the name from `browse`. Is *Accessible from HMI* on? |
 | `unbalanced quote in "…"` | A quotation mark is missing in the name | Write `"DB name".member` |

@@ -53,7 +53,12 @@ Tags in the node always win: `msg.tags` does not replace them.
 ```
 
 `errors` exists only when a tag is bad. The other properties of the message stay the same, with one exception: with one tag and the output *value*, an
-empty `msg.topic` gets the tag. When a s7 write without a tag comes after it, it writes to that tag.
+empty `msg.topic` gets the tag. When an s7 write without a tag comes after it, it writes a single value or an array to that tag.
+
+:::caution[A structure: write the tag in s7 write]
+When s7 write has no tag and the payload is an object, the node uses the **names in the object** as tags, not `msg.topic`. A structure `{ speed: 12 }` thus
+writes to the tag `speed`, which can be another variable. To write a structure, put its tag in the **Tag** field of s7 write.
+:::
 
 ### Use a value from the object
 
