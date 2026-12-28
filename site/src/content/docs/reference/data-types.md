@@ -16,7 +16,7 @@ description: How each S7 data type looks in JavaScript, for read and write, with
 | Date, DT, DTL, LDT | ISO 8601 text | `"2026-12-28T10:00:00Z"` |
 | Time, S5Time | number, ms | `1500` |
 | TOD | number, ms from midnight | `36000000` |
-| LTime, LTOD | number: the unit depends on the protocol, see below | |
+| LTime, LTOD | number: the unit depends on the address or the name, see [below](#ltime-and-ltod-the-unit-is-different) | |
 | Array | array | `[1, 2, 3]` |
 | Structure, DB | object | `{ "speed": 12.5 }` |
 
@@ -30,10 +30,10 @@ The node accepts the same forms as in the table, and:
 |---|---|
 | Bool | `1`, `0`, `"true"`, `"false"` |
 | Integers | a text: `"123"`, `"0x1F"`, `"0b101"`; `BigInt` |
-| Array of Byte | `Buffer`, `Uint8Array` |
+| Array of Byte | `Buffer` |
 | Date, DT, DTL, LDT | a JavaScript `Date` |
-| Time, S5Time, LTime | a text: `"T#1m30s"`, `"1m30s"`, `"500ms"` |
-| TOD, LTOD | a text: `"12:30:00"` |
+| Time, S5Time, LTime | a text: `"T#1m30s"`, `"1m30s"`, `"500ms"`. No days: write `T#24h` for one day |
+| TOD, LTOD | a text with hours, minutes and seconds: `"12:30:00"` |
 
 - A value out of the range is an error, and the node does not send it.
 - A duration loses the digits that the type cannot hold: Time has steps of 1 ms, and S5Time has steps of 10 ms or more (see [S5Time](#s5time)).
@@ -51,7 +51,7 @@ The types DT and DTL have no time zone in the PLC. The way to the value decides 
 
 | Type | Address (both protocols), or tag name of the endpoint | Symbol of the PLC (S7CommPlus) |
 |---|---|---|
-| DT, DTL | the PLC time is in the time zone of the **Node-RED host** | the PLC time as it is, with `Z` at the end |
+| DT, DTL | the PLC time is in the time zone of the **Node-RED host** | the PLC time is UTC: the node reads it as it is, with `Z` at the end, and writes UTC |
 | `dtz`, `dtlz` | the PLC time is UTC | |
 | LDT | UTC | UTC |
 | Date | midnight, UTC | midnight, UTC |
@@ -66,6 +66,7 @@ Example: a DTL in the PLC has `12:00`, and Node-RED is in Madrid (winter, UTC+1)
 :::danger
 With an S7CommPlus symbol, the `Z` is not a conversion. When the PLC writes **local** time in a DTL, the text is wrong by the offset of the time zone. The best solution is to keep UTC in the PLC, with
 `RD_SYS_T`. If you cannot, remove the `Z` and use the text as local time.
+For a write, a `Date` or a text with an offset goes to the PLC as UTC.
 :::
 
 A container has usually UTC as its time zone: set `TZ`. See [Use it in production](/node-red-contrib-s7-rust/guides/production/#time-zone).

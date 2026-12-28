@@ -25,7 +25,8 @@ Do these steps in sequence:
 
 5. **Free connections**: close TIA Portal and old Node-RED instances. A CPU with no free connection refuses new ones.
 
-6. Set **Log** to `debug`, deploy, and read the log of Node-RED.
+6. Set **Log** to `debug`, deploy, and read the log of Node-RED. It is not in the debug panel: look in the terminal, or use
+   `journalctl -u nodered -f` or `docker logs -f <container>`.
 
 ## It connects, but the tag is bad
 

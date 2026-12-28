@@ -15,6 +15,20 @@ A flow that works on your desk also needs an answer to three questions: is the t
 
 s7 info, s7 bsend and s7 usend: an error always goes to the **catch** node.
 
+**s7 watch without a connection**: with *read cyclically*, and with a subscription of an S7-300/400, each tag comes one time with `quality: "bad"`. With a
+subscription of S7CommPlus **nothing** comes.
+
+### Catch and status nodes
+
+They are in the category **common** of the palette, and have no input. In each one, select which nodes it listens to: *all nodes* of the flow, or *selected nodes*.
+
+| Node | Sends |
+|---|---|
+| catch | `msg.error.message`: the text. `msg.error.source.name`: the node. The other properties are those of the message that failed |
+| status | `msg.status.fill`: `green`, `yellow`, `red` or `grey`. `msg.status.text`: the text below the node |
+
+To see each error during a test, connect a catch node (*all nodes*) to a debug node with *complete msg object*.
+
 ## Do not use a bad value
 
 After each s7 read, a function node can stop bad messages:

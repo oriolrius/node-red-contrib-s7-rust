@@ -25,6 +25,8 @@ The node uses the first one that applies.
 | `DB1.DBW10[3]:int` | `[1, 2, 3]` |
 | `"Line1".motor` | `{ "speed": 12.5 }` |
 
+Without code: connect an **inject** node. At `msg.payload`, select the type *number*, *boolean* or *string*, and write the value.
+
 ### 2. The payload is an object
 
 With an empty tag, each property is a tag and its value:
@@ -72,7 +74,7 @@ write failed: DB99.DBW0: item return code 0x0a: object does not exist or length 
 - **More tags are not one transaction.** When the PLC refuses one tag, the others are written. Of a refused structure or a long array, a part can be written. The node does not put the old values back.
 - **`not confirmed`**: the result is not known. The connection was lost, and the PLC can have the new value or the old one. The node does not send it again, because a
   repeated command can do damage. Read the tag, then decide.
-- A large write can need more than one request. The PLC program can run between them.
+- A large write, or one with names **and** addresses (S7CommPlus), can need more than one request. The PLC program can run between them.
 
 To give more values that belong together, write the values first. Then write a bit that says "new data" with a second node, after the
 first one was good.

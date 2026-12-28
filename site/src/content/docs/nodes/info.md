@@ -25,7 +25,7 @@ msg.payload = { count: 20 };
 return msg;
 ```
 
-The result is in `msg.payload`. `msg.s7` has `action` and `ms`. When the action fails, a **catch** node gets the error.
+The result is in `msg.payload`. `msg.s7` has `action` and `ms`. An empty `msg.topic` gets the name of the action. When the action fails, a **catch** node gets the error.
 
 :::caution
 `msg.action` can also start an action that writes, for example `setClock`. Do not let data from outside set `msg.action`: delete it, or accept

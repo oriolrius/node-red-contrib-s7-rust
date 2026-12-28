@@ -29,6 +29,17 @@ msg.payload = {
 return msg;
 ```
 
+| Type in the PLC | Bytes | Read it with |
+|---|---|---|
+| Byte, SInt | 1 | `b[i]`, `b.readInt8(i)` |
+| Int | 2 | `b.readInt16BE(i)` |
+| Word, UInt | 2 | `b.readUInt16BE(i)` |
+| DInt | 4 | `b.readInt32BE(i)` |
+| DWord, UDInt | 4 | `b.readUInt32BE(i)` |
+| Real | 4 | `b.readFloatBE(i)` |
+| LReal | 8 | `b.readDoubleBE(i)` |
+| String | 2 + length | `b.toString('latin1', i + 2, i + 2 + b[i + 1])` |
+
 The bytes are the memory of the send area of the PLC: big endian, with the offsets of a **standard** (not optimized) structure.
 
 - The PLC can send only while Node-RED is connected. If not, `BSEND` ends with `ERROR` and a `STATUS`: handle it in the program.
@@ -56,7 +67,8 @@ In the PLC, `BRCV` must run with `EN_R = TRUE` and the same R_ID. If not, the PL
 
 :::danger[`msg.rid` always wins]
 When the message has `msg.rid`, the node uses it and not the **R_ID** field. A message from s7 brcv has `msg.rid`: if you connect it to s7 bsend, the
-answer goes to that R_ID. Delete `msg.rid` before the send node.
+answer goes to that R_ID. Delete `msg.rid` before the send node, with a function node or a **change** node
+(*Delete* `msg.rid`).
 :::
 
 ## In the PLC program

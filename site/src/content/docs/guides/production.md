@@ -62,7 +62,9 @@ The messages go to the log of Node-RED. The field **Log** of the endpoint sets t
 | `warn` | normal operation |
 | `info` | also connections and reconnections |
 | `debug` | to find a problem |
-| `trace` | the frames in hexadecimal, but not the login. The log gets large and contains process data: use it for some minutes |
+| `trace` | the messages of the protocol, also with data of the login. Do not publish this log. The log gets large and contains process data: use it for some minutes |
+
+The log of the endpoint is **not** in the debug panel. It is in the log of Node-RED: the terminal, `journalctl -u nodered -f`, or `docker logs -f <container>`.
 
 ## Monitoring
 
@@ -71,7 +73,7 @@ The messages go to the log of Node-RED. The field **Log** of the endpoint sets t
 
 ## Memory and stability
 
-The protocols run in the process of Node-RED, in their own threads (one for each endpoint, and one for each watch). They do not block the event loop. A fatal error in native code would stop Node-RED, as with
+The protocols run in the process of Node-RED, in their own threads (one for each endpoint, and one for each watch, alarms, brcv and urcv node). They do not block the event loop. A fatal error in native code would stop Node-RED, as with
 each native addon: run Node-RED with a service manager that starts it again (systemd, or `restart: unless-stopped` in Docker).
 
 ## Before you go live

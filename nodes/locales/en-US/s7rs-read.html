@@ -12,6 +12,8 @@
     <dd>the value (one tag), <code>{tag: value}</code> or an array, as set in Output.
       A bad tag gives <code>null</code>, and the message continues: look at
       <code>msg.s7.errors</code> before you use the values.</dd>
+    <dt class="optional">topic <span class="property-type">string</span></dt>
+    <dd>one tag and the output "value": an empty topic gets the tag.</dd>
     <dt>s7 <span class="property-type">object</span></dt>
     <dd><code>values</code> (tag, value, quality, error), <code>errors</code> ({tag: text},
       only when a tag is bad) and <code>ms</code> (duration).</dd>

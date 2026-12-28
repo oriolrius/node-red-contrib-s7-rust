@@ -20,7 +20,7 @@
       PLC code: the PLC refuses an alarm whose class needs no acknowledgement).</dd>
     <dt>payload <span class="property-type">object</span></dt>
     <dd>the alarm (<code>coming</code> and <code>going</code> messages): <code>id</code>, <code>name</code>, <code>state</code>, <code>allStates</code>,
-      <code>coming</code> and <code>going</code> (<code>time</code>, <code>ackTime</code>,
+      <code>messageType</code>, <code>coming</code> and <code>going</code> (<code>state</code>, <code>time</code>, <code>ackTime</code>,
       <code>values</code>: the associated values as PLC bytes), <code>priority</code>,
       <code>alarmClass</code>, <code>seq</code>, <code>texts</code> (<code>lang</code>, <code>id</code>,
       <code>text</code>); an S7-300/400 has only <code>id</code>, <code>state</code>,
@@ -53,7 +53,7 @@
   <h4>S7-300/400</h4>
   <p>The node gets the messages of the blocks <code>ALARM_S</code>, <code>ALARM_SQ</code>,
     <code>ALARM_D</code>, <code>ALARM_DQ</code>, and of <code>ALARM</code>, <code>ALARM_8</code>,
-    <code>NOTIFY</code> (S7-400). They have no texts: the texts are only in the STEP 7 project.
+    <code>ALARM_8P</code>, <code>NOTIFY</code>, <code>NOTIFY_8P</code> (S7-400). They have no texts: the texts are only in the STEP 7 project.
     <code>ALARM_SQ</code> and <code>ALARM_DQ</code> need acknowledgement. All alarm nodes of an endpoint
     share one more connection to the PLC. After a STOP or a restart the PLC forgets its alarms: the node reads
     the active alarms again. An S7-1200/1500 has no alarms with S7comm: use S7CommPlus.</p>

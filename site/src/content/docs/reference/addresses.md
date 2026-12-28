@@ -5,6 +5,28 @@ description: Siemens address syntax, nodes7 syntax and symbols, with types, arra
 
 Write one address in each line of **Tags**, or send it in the message. Three forms are possible, also together in one node.
 
+## The memory of a PLC in short
+
+If you know Node-RED but not PLCs, read this first.
+
+| Word | Meaning |
+|---|---|
+| Cycle | The PLC reads its inputs, runs the program and writes its outputs, again and again, each some milliseconds |
+| DB | Data block: the variables of the program. Each has a number, and usually a name |
+| Inputs `I`, outputs `Q` | A copy of the terminals for this cycle. The PLC writes `I` again in each cycle, and the program writes `Q`: do not write them from Node-RED |
+| Flags `M` | Free memory for the program |
+| Optimized DB | The PLC decides where each variable is, thus there are no addresses: use the name |
+| Standard DB | Each variable has a fixed offset in bytes: you can use the address |
+
+**Addresses overlap.** A number after the letter is always a **byte**, also for words:
+
+```text
+MD10  =  MW10       +  MW12
+         MB10 MB11     MB12 MB13
+```
+
+`MW10` and `MW11` thus share the byte `MB11`. A write to one changes the other. In a byte, bit 0 has the value 1 and bit 7 has the value 128.
+
 ## Siemens syntax
 
 For S7comm and S7CommPlus: the area, the size, the byte, and the bit when it is a bit.
@@ -20,7 +42,7 @@ For S7comm and S7CommPlus: the area, the size, the byte, and the bit when it is 
 | V memory (LOGO!, S7-200) | `V10.3` | `VB10` | `VW20` | `VD30` | |
 | Timers, counters | | | `T0`, `C0` | | no |
 
-Short forms for a DB: `DB1.X0.3`, `DB1.B0`, `DB1.W2`, `DB1.D4`. German letters are accepted: `E` for `I`, `A` for `Q`, `Z` for `C`. Upper and lower case are the same.
+Short forms for a DB: `DB1.X0.3`, `DB1.B0`, `DB1.W2`, `DB1.D4`. German letters are accepted: `E` for `I`, `A` for `Q`, `Z` for `C`, `PE` and `PA` for `PI` and `PQ`. Upper and lower case are the same.
 
 Timers and counters exist only with an S7-200, S7-300 and S7-400.
 

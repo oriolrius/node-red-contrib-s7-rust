@@ -44,7 +44,7 @@ Node-RED user directory (usually `~/.node-red`):
 npm install node-red-contrib-s7-rust
 ```
 
-Then restart Node-RED. The nodes are in the **network** category. [More about the installation](https://oriolrius.github.io/node-red-contrib-s7-rust/start/install/).
+After npm, restart Node-RED. The nodes are in the **network** category. [More about the installation](https://oriolrius.github.io/node-red-contrib-s7-rust/start/install/).
 
 ## Which protocol?
 

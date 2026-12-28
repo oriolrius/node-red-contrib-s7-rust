@@ -45,5 +45,15 @@ S7CommPlus is not published by Siemens. This package implements it from analysis
 All nodes with the same endpoint share its connection. The requests go one after the other in a separate thread, thus a slow PLC does not
 stop Node-RED.
 
+## Ask the PLC programmer
+
+When another person has the PLC project, ask for these points before you start:
+
+- the CPU: order number and firmware,
+- the IP address, and if port 102 is open from the Node-RED host,
+- S7-1200/1500: is TLS possible, is there an access level with a password, may PUT/GET be on?
+- the names of the variables, or the DB numbers with the offsets and the types,
+- which variables Node-RED may **write**. The best answer is a DB only for Node-RED, with limits in the program.
+
 Next: prepare the PLC ([S7-1200/1500](/node-red-contrib-s7-rust/plc/s7-1200-1500/), [S7-300/400](/node-red-contrib-s7-rust/plc/s7-300-400/), [LOGO! and S7-200](/node-red-contrib-s7-rust/plc/logo-s7-200/)), then make
 [the first flow](/node-red-contrib-s7-rust/start/quick-start/).

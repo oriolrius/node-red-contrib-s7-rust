@@ -24,7 +24,7 @@
     S7CommPlus is different: when the connection is lost, the node sends no <code>bad</code> value. Use a Status node
     to see it.</p>
   <p>The first cycle sends all tags (one message for each tag, or one with all). Clear "send only values that changed" to send every cycle.</p>
-  <p>S7CommPlus: a structure or a whole DB (<code>"DB_Opt".st</code>, <code>"DB_Opt"</code>) gives an
+  <p>S7CommPlus, or S7comm with "Tag names" in the endpoint: a structure or a whole DB (<code>"DB_Opt".st</code>, <code>"DB_Opt"</code>) gives an
     object. The node sends the complete object when one of its members changes.</p>
   <h4>Fast while</h4>
   <p>Conditional rate: while this tag is true (or not zero), the node reads every <code>N</code> ms

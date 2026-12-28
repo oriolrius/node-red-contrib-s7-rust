@@ -8,7 +8,7 @@ Sends a message when a PLC alarm comes or goes. The PLC sends the alarms: there 
 | CPU | Protocol | Alarms |
 |---|---|---|
 | S7-1200, S7-1500 | S7CommPlus | `Program_Alarm`, ProDiag and system alarms |
-| S7-300, S7-400 | S7comm | `ALARM_S`, `ALARM_SQ`, `ALARM_D`, `ALARM_DQ`; with an S7-400 also `ALARM`, `ALARM_8`, `ALARM_8P`, `NOTIFY` |
+| S7-300, S7-400 | S7comm | `ALARM_S`, `ALARM_SQ`, `ALARM_D`, `ALARM_DQ`; with an S7-400 also `ALARM`, `ALARM_8`, `ALARM_8P`, `NOTIFY`, `NOTIFY_8P` |
 
 ![A flow with s7 alarms and an inject node that acknowledges all alarms](../../../assets/shots/flow-alarms.png)
 
@@ -42,17 +42,19 @@ One message for each event:
 {
   "id": "0x8a0e000500010000",
   "name": "alReq",
-  "state": "coming",
+  "state": "coming", "allStates": 1,
   "acknowledged": false,
-  "coming": { "time": "2026-12-28T09:12:05.030Z", "ackTime": null, "values": [[4, 210]] },
+  "coming": { "state": 1, "time": "2026-12-28T09:12:05.030Z", "ackTime": null, "values": [[4, 210]] },
   "going": null,
   "priority": 0, "alarmClass": 33, "seq": 12,
   "texts": [ { "lang": 1033, "id": 1, "text": "Pressure too high" } ]
 }
 ```
 
-- `coming.values`: the associated values as bytes. `[4, 210]` is the Int 1234 (`4 × 256 + 210`).
-- `acknowledged`: `false` when the alarm waits for an acknowledgement. An alarm class without acknowledgement gives `true`.
+- `coming.values`: the associated values as bytes. `[4, 210]` is the Int 1234 (`4 × 256 + 210`). The first list is `SD_1` of the Program_Alarm, the second is
+  `SD_2`.
+- `acknowledged`: `false` when the alarm waits for an acknowledgement. An alarm class without acknowledgement gives `true`. An alarm that went (`going`) can still wait: it stays in the list of the PLC until
+  someone acknowledges it.
 - `texts`: only when the project has texts. With an S7-1500, the node asks for the texts in English (1033): a project without English texts gives an
   empty list.
 
@@ -63,7 +65,7 @@ is the message number, `0x60000001`. For `ALARM_8` it also has the signal, `0x00
 
 ## Acknowledge
 
-Send a message with `msg.ack` to the node. **This writes to the PLC.**
+Send a message with `msg.ack` to the node. Without code: an inject node with `msg.ack` = the text `all`. **This writes to the PLC.**
 
 | `msg.ack` | Acknowledges |
 |---|---|

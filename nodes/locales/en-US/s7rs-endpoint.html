@@ -10,7 +10,8 @@
     addresses too, optional TLS and password (legitimation).</p>
   <h4>Classic connection</h4>
   <p>Rack, slot and link type come from the CPU family when they are empty
-    (S7-300: slot 2; S7-400: slot 3; S7-1200/1500: slot 1). With TSAPs set, rack and slot are not used.</p>
+    (S7-300: slot 2; S7-400: slot 3; S7-1200/1500: slot 1). With a remote TSAP, rack, slot and link type are
+    not used.</p>
   <p>Gap: tags in the same area and DB with at most N bytes between them are read as one block, when it fits in one PDU. 0: only adjacent tags
     or tags on the same bytes; -1: never.</p>
   <p>Password (S7-300/400): the password of the protection level in the CPU properties, up to 8
@@ -80,7 +81,8 @@
     must be the address the PLC sees for Node-RED. The connection is loaded with the hardware
     configuration.</p>
   <h4>Log</h4>
-  <p>Messages go to the Node-RED log. <code>trace</code> logs the frames in hex, but not the login.</p>
+  <p>Messages go to the Node-RED log. <code>trace</code> logs the messages of the protocol: it can contain data of the login, so do
+    not publish it.</p>
   <h3>References</h3>
   <ul>
     <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/endpoint/">Manual: s7 endpoint</a></li>

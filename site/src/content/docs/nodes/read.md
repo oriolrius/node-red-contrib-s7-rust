@@ -55,6 +55,18 @@ Tags in the node always win: `msg.tags` does not replace them.
 `errors` exists only when a tag is bad. The other properties of the message stay the same, with one exception: with one tag and the output *value*, an
 empty `msg.topic` gets the tag. When a s7 write without a tag comes after it, it writes to that tag.
 
+### Use a value from the object
+
+The name of a property is the complete tag, with its quotation marks. Use square brackets:
+
+```js
+const temp = msg.payload['"TestOpt".rTemp'];
+const level = msg.payload['DB1.DBW2:int'];
+```
+
+In a **change** or **switch** node, write the same: `payload["DB1.DBW2:int"]`. For short names, read the structure: the tag `"TestOpt"` gives
+`msg.payload.rTemp`.
+
 ## When a tag is bad
 
 A bad tag does not stop the other tags:

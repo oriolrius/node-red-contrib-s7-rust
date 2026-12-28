@@ -9,7 +9,7 @@ description: What the S7 nodes can change in a PLC, how to limit it, and how to 
 |---|---|
 | s7 read, s7 watch, s7 brcv, s7 urcv | nothing |
 | s7 write | the data that you name |
-| s7 bsend, s7 usend | data to a `BRCV` or `URCV`: the PLC program decides what to do with it |
+| s7 bsend, s7 usend, and s7 info → `bsend`, `usend` with an S7 partner endpoint | data to a `BRCV` or `URCV`: the PLC program decides what to do with it |
 | s7 alarms with `msg.ack`, s7 info → `acknowledge` | the state of an alarm |
 | s7 info → `setClock`, `syncClock` | the clock |
 | s7 info → `compress`, `copyRamToRom` | the memory of an S7-300/400, only when the endpoint permits it |
@@ -33,8 +33,9 @@ safety program.
 `copyRamToRom` copies the work memory of an S7-300/400 to the load memory.
 
 - The **actual** values of the DBs replace their start values. You cannot undo it. Make a backup of the project and of the PLC first.
-- A memory card has a limited number of writes. Never use this action in a cycle. An endpoint refuses a second copy for 60 seconds.
+- A memory card has a limited number of writes. Never use this action in a cycle. An open endpoint refuses a second copy for 60 seconds; a deploy or a second endpoint starts its own time.
 - `{ "done": true }` says that the CPU answered without an error. The node does not check the memory.
+- The node waits 15 seconds, or the timeout of the endpoint when it is longer.
 - It was tested only with a simulated S7-300, not with a real CPU.
 
 ## Protect the connection

@@ -63,8 +63,8 @@ With this text you can use:
 
 | Name | Address | Value |
 |---|---|---|
-| `"Motors".count` | `DB5.DBW0` | a number |
-| `"Motors".pump[1].speed` | `DB5.DBD4` | a number |
+| `"Motors".count` | `DB5.DBW0:int` | a number |
+| `"Motors".pump[1].speed` | `DB5.DBD4:real` | a number |
 | `"Motors".pump[1]` | | an object `{run, speed, name}` |
 | `"Motors"` | | the complete DB |
 
@@ -97,3 +97,5 @@ These members have no value or no address:
 - an FB with optimized access inside an FB with standard access, for example `R_TRIG` and `F_TRIG`.
 
 Read the other members one by one, not the complete DB.
+
+A file can be in UTF-8 or in the Windows code page 1252. The debug panel shows the first 10 errors of the text.

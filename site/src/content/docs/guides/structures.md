@@ -36,8 +36,8 @@ return msg;
 - An array needs **all** its elements.
 - The member names must be exact, with upper and lower case.
 - The node checks the complete structure first. When one member is wrong or does not fit, it writes nothing of that structure.
-- When the PLC refuses one member, the others are written. The error has the text of the first refusal and the number of the others: read the structure to see its
-  values.
+- When the PLC refuses one member, the others are written. With S7CommPlus the error names them; with S7comm it has the text
+  of the first one and the number of the others. Read the structure to see its values.
 
 To change one element of an array, write the element: `"Line1".recipe[2]`.
 

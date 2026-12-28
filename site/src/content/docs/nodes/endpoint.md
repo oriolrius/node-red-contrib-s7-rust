@@ -22,7 +22,7 @@ A new endpoint connects when you **deploy** it. The nodes below then show the st
 | Timeout (ms) | 5000 | Maximum time for one request |
 | Attempts | 3 | How many times the node tries a request when the **connection** fails. Not used with S7 partner |
 | Reconnect (ms) | 5000 | Time between two tries to connect |
-| Log | warn | `error`, `warn`, `info`, `debug` or `trace`. `trace` writes the frames in hexadecimal, but not the login |
+| Log | warn | `error`, `warn`, `info`, `debug` or `trace`. `trace` writes the messages of the protocol (not with S7 partner). It can contain data of the login: do not publish it |
 
 ## S7CommPlus
 
@@ -51,7 +51,7 @@ A new endpoint connects when you **deploy** it. The nodes below then show the st
 | TSAP local / remote | from the CPU | Hexadecimal: `03.00`, `0300` or `0x0300`. A remote TSAP replaces rack, slot and link type |
 | PDU | 960 | The size that the node asks for, in bytes. The PLC decides the real size |
 | Gap (bytes) | 5 | Tags with a distance of 5 bytes or less go in one block, when the block fits in one PDU. `0`: only adjacent tags, or tags on the same bytes. `-1`: never |
-| Byte order | Big endian | `Little endian` turns the bytes of each number. For programs that store data in this way |
+| Byte order | Big endian | `Little endian` turns the bytes of integers, words, BCD and reals, but not of times. For programs that store data in this way |
 | Tag names | | Names for the addresses. See [Tag names](/node-red-contrib-s7-rust/guides/tag-names/) |
 | Password | | S7-300/400 only: password of the protection level, up to 8 characters |
 | Allow compress and copy RAM to ROM | off | S7-300/400 only. See [Security and safety](/node-red-contrib-s7-rust/guides/security/) |
@@ -74,6 +74,11 @@ Defaults of each CPU:
 Both TSAPs are necessary. **Local** is the TSAP of the partner in the S7 connection, and **remote** is the TSAP of the PLC. See
 [S7 connection](/node-red-contrib-s7-rust/plc/s7-connection/).
 
+## Find and delete endpoints
+
+Endpoints are not in the flow. Open the sidebar → **Configuration nodes** to see them, with the number of nodes that use each one. After an import or a
+copy, look for a second endpoint with the same address: select the first one in all nodes, then delete the other.
+
 ## Status
 
 | Status of a node | Meaning |
@@ -81,6 +86,8 @@ Both TSAPs are necessary. **Local** is the TSAP of the partner in the S7 connect
 | Green dot, `PDU 960` or `S7CommPlus V2 TLS …` | Connected |
 | Yellow ring, `connecting` | The node opens the connection |
 | Red ring, with a text | The connection failed. The text is the first 60 characters of the reason; the complete text is in the log and in `s7 info` → `status` |
+| Green dot, `S7 partner, PDU …`, `3 blocks` or `3 messages` | S7 partner: connected, and what a receive node got |
+| Grey ring, `disconnected` | The endpoint is closed, for example during a deploy |
 | Red ring, `no endpoint` | The node has no endpoint, or the endpoint is disabled |
 
 ## What happens when the connection is lost
