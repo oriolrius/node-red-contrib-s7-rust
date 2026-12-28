@@ -18,8 +18,15 @@ reporter asks us not to.
 
 ## Scope notes
 
-- The nodes connect to PLCs over S7comm (no authentication in the protocol) and S7CommPlus.
-  Keep PLC networks separate from untrusted networks.
-- S7CommPlus TLS does not verify the PLC certificate.
+- **S7comm** has no encryption and does not authenticate the PLC. The password of an S7-300/400 is
+  masked, not encrypted. Keep PLC networks separate from untrusted networks.
+- **S7CommPlus with TLS** does not check the PLC certificate by default: it then protects only
+  against passive capture. The endpoint option "PLC certificate" adds the check (pinned fingerprint,
+  or a trusted certificate / project CA). There is no revocation check (CRL, OCSP).
+- **S7CommPlus without TLS** is not encrypted.
+- Passwords are Node-RED credentials. Set `credentialSecret` in the Node-RED settings.
 - The admin API routes use the Node-RED admin authentication (permission `s7rs-endpoint.read`)
-  and allow read-only actions only.
+  and allow read-only actions only. Without `adminAuth`, everyone who can open the editor can use them.
+- The addon cannot stop or start the CPU, and cannot load or read program blocks.
+
+How to use the nodes safely: <https://oriolrius.github.io/node-red-contrib-s7-rust/guides/security/>.

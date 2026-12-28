@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A manual: <https://oriolrius.github.io/node-red-contrib-s7-rust/>, with the preparation of each PLC family,
+  a page for each node, guides, the error messages and the tested CPUs. The README is now short, and the help of each
+  node has a link to its page.
+- The example 05 (alarms) acknowledges the alarms and shows the result.
+
+### Changed
+
+- Editor help: corrected texts (`msg.rid` replaces the R_ID of the node, `cpuState` over S7CommPlus never says STOP, the
+  default slot of an S7-400 is 3, a write of more tags is not one transaction, the messages of an acknowledgement).
+- The example 03 (S7CommPlus) uses TLS.
+
 ### Fixed
 
 - S7CommPlus: with the log level `trace`, the log does not show the messages of the login. Before, the log of a CPU with

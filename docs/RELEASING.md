@@ -11,6 +11,7 @@ Node-RED Flow Library (flows.nodered.org, the palette manager catalogue).
      Dependabot alerts and security updates, secret scanning and push protection.
    - Settings → Secrets → Actions: add `GITGUARDIAN_API_KEY` (GitGuardian API key, scope `scan`).
      Without it the GitGuardian job writes a warning and skips the scan.
+   - Settings → Pages: source "GitHub Actions" (the manual, workflow `docs.yml`).
 2. **npm Trusted Publishing** (no token in GitHub):
    - npmjs.com → package `node-red-contrib-s7-rust` → Settings → Trusted Publisher →
      GitHub Actions: owner `oriolrius`, repository `node-red-contrib-s7-rust`, workflow
@@ -30,9 +31,11 @@ Node-RED Flow Library (flows.nodered.org, the palette manager catalogue).
 | `codeql.yml` | push, pull request, weekly | CodeQL for Rust, JavaScript and the workflows |
 | `scorecard.yml` | push, weekly | OpenSSF Scorecard (public score, code scanning alerts) |
 | `fuzz.yml` | push, pull request (parser changes), weekly | cargo-fuzz on the PLC reply and tag address parsers: 60 s per target, 10 min weekly |
+| `rust-next.yml` | weekly | early warning, not required: the checks with the newest stable Rust |
+| `docs.yml` | pull request and push that change `site/` | builds the manual and checks its links; from `main`, publishes it to GitHub Pages |
 | `release.yml` | tag `vX.Y.Z` | tests, binaries, npm publish with provenance, GitHub release |
 
-Dependabot (`.github/dependabot.yml`) opens weekly updates for Cargo and npm, and monthly
+Dependabot (`.github/dependabot.yml`) opens weekly updates for Cargo and npm, monthly updates for the manual (`site/`), and monthly
 updates for the pinned GitHub Actions (the workflows pin each action to a commit SHA) and for
 `.github/requirements/zigbuild.txt` (cargo-zigbuild, pinned by hash: regenerate it with
 `uv pip compile --generate-hashes --python-version 3.12 .github/requirements/zigbuild.in -o .github/requirements/zigbuild.txt`).
@@ -49,6 +52,8 @@ cannot move.
    release shows the summary first, then the CHANGELOG section and the compare link. Preview:
    `sh scripts/release-notes.sh X.Y.Z`. The `Release` workflow stops before it publishes when
    the summary or the CHANGELOG section is missing.
+   When the manual has a note "Versions up to …" about an error, write the version that corrects it
+   (`grep -rn "after 1\." site/src/content`).
 2. Set the same version in `package.json` and in `[workspace.package]` of `Cargo.toml`, then
    `cargo update -w` (updates `Cargo.lock`).
 3. Check locally:

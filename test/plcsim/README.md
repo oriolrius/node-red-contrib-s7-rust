@@ -1,8 +1,12 @@
 # PLCSIM test program
 
 The test program of the live tests against PLCSIM Advanced: the blocks, how to load them,
-and two Node-RED scripts. `npm test` does not use them (it uses the fake PLCs). They write
-to the PLC, so use them only with a simulated or test CPU.
+and eleven scripts. `npm test` does not use them (it uses the fake PLCs).
+
+> **The scripts write to the PLC. Use them only with a simulator.** `live_cyclic.js`, `live_alarms300.js`,
+> `live_alarms400.js` and `live_memory.js` take the address from the command line and ignore `PLC_HOST`. Without an
+> address, three of them use 192.168.0.10: make sure that it is your simulator.
+> `live_alarms300.js` does not check that the CPU is a simulator: it writes MB300 and MD310, and acknowledges **all** alarms.
 
 ## Setup
 
@@ -93,9 +97,18 @@ To export the program again after a change: `ExportBlocksAsDocuments` to this di
 
 ## Scripts
 
-Build the test addon first (`npm run test:node` builds `test/.bin/s7napi-test.node`). The scripts
-load the real nodes in a Node-RED runtime (node-red-node-test-helper). `PLC_HOST` sets the PLC
-address (default 192.168.0.1).
+Build the test addon first (`npm run test:node` builds `test/.bin/s7napi-test.node`). `live_watch.js`, `live_alarms.js`,
+`live_usend.js`, `live_partner.js` and `live_cert.js` load the real nodes in a Node-RED runtime (node-red-node-test-helper).
+The other scripts use the addon without Node-RED. `PLC_HOST` sets the PLC
+address (default 192.168.0.1) of the scripts that have no `[host]` in the table. `live_names.js` has other defaults: 192.168.0.2 with `1200`, and
+192.168.0.10 with `300` and `300tia`. `live_struct.js` and `live_names.js` find the test addon themselves.
+`live_cyclic.js`, `live_memory.js`, `live_alarms300.js` and `live_alarms400.js` load the addon
+of `npm run build`, or the one in `S7RS_NAPI`. That must be an absolute path. From the root of the repository:
+
+```sh
+S7RS_NAPI="$PWD/test/.bin/s7napi-test.node" node test/plcsim/live_cyclic.js 192.168.0.10
+```
+
 
 | Script | What it does |
 |---|---|
@@ -103,7 +116,7 @@ address (default 192.168.0.1).
 | `node test/plcsim/live_alarms.js [auto\|tia\|reference]` | `s7 alarms`, writes `alarmReq = true` / `false` with `s7 write`, acknowledges `alReq` (and `alAuto`: refused) with `msg.ack`, then lets `alReq` go before its acknowledgement and acknowledges it with `"all"`; prints the alarm events and the node status |
 | `node test/plcsim/live_usend.js` | S7 partner endpoint: `s7 urcv` gets the PLC USEND (two areas: 10 bytes and an Int), `s7 usend` sends 100 bytes to the PLC URCV; checks both against `PartnerData`; prints `RESULT ok` |
 | `node test/plcsim/live_partner.js [bytes]` | S7 partner endpoint: `s7 brcv` gets the PLC BSEND (`sendSize` = bytes, default 1800: fragmented), `s7 bsend` sends a block to the PLC BRCV; checks both against `PartnerData` (read with S7CommPlus); prints `RESULT ok` |
-| `node test/plcsim/live_names.js` | S7-1500: writes each variable of `TestStd` and `TestInst` by symbol (S7CommPlus) and reads it by tag name (S7comm), and the other way; then restores the DB; needs PUT/GET. With the argument `300`: reads DB200 and the instance DB201 of an S7-300 (sources `../fixtures/layout.awl` and `instance.awl`, compile them with STEP 7) and compares them with the start values. With the argument `1200` or `300tia`: see below |
+| `node test/plcsim/live_names.js` | S7-1500: writes each variable of `TestStd` and `TestInst` by symbol (S7CommPlus) and reads it by tag name (S7comm), and the other way; then restores the DB; needs PUT/GET. With the argument `300`: reads DB200 and the instance DB201 of an S7-300 (sources `../fixtures/layout.awl` and `instance.awl`, compile them with STEP 7) and compares them with the start values. With the argument `1200` or `300tia`: see "S7-1200 G2" and "S7-300 with TIA Portal" above |
 | `node test/plcsim/live_struct.js` | writes and reads the whole DB `TestStruct`, a structure with some members and single elements, with a PLC subscription; then restores the DB; prints `RESULT ok` |
 | `node test/plcsim/live_cert.js` | reads the PLC certificate (`s7 info` `certificate`), then connects with a pinned fingerprint, with the certificate as trusted certificate, with a wrong fingerprint and with a wrong certificate name; prints the state of each and `RESULT ok` |
 | `node test/plcsim/live_memory.js [host] [slot]` | `compress` and `copyRamToRom` with the S7-300 of S7-PLCSIM V5.4 (default 192.168.0.10). It sends them only when the CPU is S7-PLCSIM, and checks that DB200 (`../fixtures/layout.awl`) keeps its values; prints `RESULT ok` |

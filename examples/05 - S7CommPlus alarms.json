@@ -3,7 +3,7 @@
     "id": "c5",
     "type": "comment",
     "name": "PLC alarms with s7 alarms (S7CommPlus)",
-    "info": "The node subscribes to the alarms of the CPU (Program_Alarm, ProDiag...).\nAt start it sends the active alarms (msg.initial = true), then one message per coming / going.\nmsg.topic is the alarm id, msg.state is coming or going, msg.payload has the times, the associated values and the texts.\nThe switch sends the coming alarms to the first output and the going alarms to the second one.",
+    "info": "The node subscribes to the alarms of the CPU (Program_Alarm, ProDiag...).\nAt start it sends the active alarms (msg.initial = true), then one message per coming / going.\nmsg.topic is the alarm id, msg.state is coming, going, acknowledged or ackFailed, msg.payload has the times, the associated values and the texts.\nThe switch has one output for coming, one for going and one for the results of an acknowledgement.\nThe inject node \"acknowledge all\" sends msg.ack = \"all\": this writes to the PLC.\nTo acknowledge one alarm, send msg.ack = msg.topic of its message.",
     "x": 230,
     "y": 40,
     "wires": []
@@ -15,7 +15,7 @@
     "endpoint": "ep5",
     "initial": true,
     "layout": "auto",
-    "x": 140,
+    "x": 320,
     "y": 100,
     "wires": [
       [
@@ -39,12 +39,22 @@
         "t": "eq",
         "v": "going",
         "vt": "str"
+      },
+      {
+        "t": "eq",
+        "v": "acknowledged",
+        "vt": "str"
+      },
+      {
+        "t": "eq",
+        "v": "ackFailed",
+        "vt": "str"
       }
     ],
     "checkall": "true",
     "repair": false,
-    "outputs": 2,
-    "x": 310,
+    "outputs": 4,
+    "x": 490,
     "y": 100,
     "wires": [
       [
@@ -52,6 +62,12 @@
       ],
       [
         "d5b"
+      ],
+      [
+        "d5c"
+      ],
+      [
+        "d5c"
       ]
     ]
   },
@@ -67,8 +83,8 @@
     "targetType": "msg",
     "statusVal": "",
     "statusType": "auto",
-    "x": 480,
-    "y": 80,
+    "x": 660,
+    "y": 60,
     "wires": []
   },
   {
@@ -83,9 +99,49 @@
     "targetType": "msg",
     "statusVal": "",
     "statusType": "auto",
-    "x": 480,
-    "y": 120,
+    "x": 660,
+    "y": 100,
     "wires": []
+  },
+  {
+    "id": "d5c",
+    "type": "debug",
+    "name": "acknowledgement",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 690,
+    "y": 140,
+    "wires": []
+  },
+  {
+    "id": "i5a",
+    "type": "inject",
+    "name": "acknowledge all",
+    "props": [
+      {
+        "p": "ack",
+        "v": "all",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "x": 140,
+    "y": 100,
+    "wires": [
+      [
+        "al5"
+      ]
+    ]
   },
   {
     "id": "ep5",

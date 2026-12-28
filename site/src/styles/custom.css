@@ -1,0 +1,33 @@
+:root {
+  --sl-font: 'Ubuntu', system-ui, sans-serif;
+  --sl-content-width: 50rem;
+  --sl-color-accent-low: #16174a;
+  --sl-color-accent: #d95500;
+  --sl-color-accent-high: #ffb27d;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ffe6d6;
+  --sl-color-accent: #b84900;
+  --sl-color-accent-high: #151652;
+}
+:root[data-theme='dark'] {
+  --sl-color-bg: #0e0f2b;
+  --sl-color-bg-nav: #14153c;
+  --sl-color-bg-sidebar: #111233;
+  --sl-color-gray-6: #1a1b45;
+  --sl-color-gray-5: #2c2e63;
+}
+:root[data-theme='light'] .site-title { color: #151652; }
+.sl-markdown-content table { font-size: var(--sl-text-sm); }
+.sl-markdown-content td code { white-space: nowrap; }
+.sl-markdown-content td code.wrap { white-space: normal; }
+/* Screenshots and diagrams have a light background: keep a frame in both themes. */
+.sl-markdown-content img {
+  background: #fff;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}
+.sl-markdown-content img[src*='.svg'] { display: block; margin-inline: auto; padding: 0.75rem; }
+.hero img { background: none; border: 0; }
+.s7rs-footer { color: var(--sl-color-gray-3); font-size: var(--sl-text-xs); margin-top: 1.5rem; }
+.s7rs-footer a { color: inherit; }

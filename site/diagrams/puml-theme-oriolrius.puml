@@ -1,0 +1,132 @@
+' PlantUML theme: oriolrius.me
+' Palette and fonts from ~/projects/oriolrius.me/src/styles:
+'   --navy #151652  --navy-deep #0E0F3A  --orange #FF6600  --orange-brand #F46524
+'   --orange-ink #C95000  --mist #F4F4F4  --line #D5D6D7  --body #575757  --slate #54595F
+'   --font Ubuntu (text), --display Yanone Kaffeesatz (titles, fallback Ubuntu Condensed)
+' Use: !include puml-theme-oriolrius.puml
+
+skinparam backgroundColor #FFFFFF
+skinparam defaultFontName Ubuntu
+skinparam defaultFontSize 13
+skinparam defaultFontColor #575757
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam nodesep 24
+skinparam ranksep 34
+skinparam packageStyle rectangle
+skinparam componentStyle rectangle
+hide stereotype
+hide empty description
+
+skinparam ArrowColor #FF6600
+skinparam ArrowThickness 1.6
+skinparam ArrowFontName Ubuntu
+skinparam ArrowFontSize 11
+skinparam ArrowFontColor #C95000
+
+skinparam title {
+  FontName Ubuntu
+  FontSize 24
+  FontStyle bold
+  FontColor #151652
+}
+skinparam footer {
+  FontSize 10
+  FontColor #777777
+}
+
+' Layer zone (package): mist background, navy label.
+skinparam package {
+  BackgroundColor #F4F4F4
+  BorderColor #D5D6D7
+  BorderThickness 1.2
+  FontColor #151652
+  FontSize 14
+  FontStyle bold
+}
+
+' Default card: white, navy text.
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #151652
+  BorderThickness 1.2
+  FontColor #151652
+  ' Key card: navy fill, white text.
+  BackgroundColor<<key>> #151652
+  BorderColor<<key>> #0E0F3A
+  FontColor<<key>> #FFFFFF
+  ' Accent card: orange.
+  BackgroundColor<<accent>> #FF6600
+  BorderColor<<accent>> #C95000
+  FontColor<<accent>> #FFFFFF
+  ' External / third party: light, dashed look via slate border.
+  BackgroundColor<<ext>> #FFFFFF
+  BorderColor<<ext>> #54595F
+  FontColor<<ext>> #54595F
+}
+
+skinparam note {
+  BackgroundColor #FFF4EC
+  BorderColor #F46524
+  FontColor #575757
+}
+skinparam legend {
+  BackgroundColor #F4F4F4
+  BorderColor #D5D6D7
+  FontColor #575757
+}
+
+!procedure ORZone($id, $label)
+package "$label" as $id #F4F4F4;line:D5D6D7 {
+!endprocedure
+!procedure OREndZone()
+}
+!endprocedure
+
+' Symbols of these diagrams, same palette.
+skinparam node {
+  BackgroundColor #FFFFFF
+  BorderColor #151652
+  FontColor #151652
+}
+skinparam component {
+  BackgroundColor #FFFFFF
+  BorderColor #151652
+  FontColor #151652
+  BackgroundColor<<accent>> #FF6600
+  BorderColor<<accent>> #C95000
+  FontColor<<accent>> #FFFFFF
+}
+skinparam database {
+  BackgroundColor #FFFFFF
+  BorderColor #151652
+  FontColor #151652
+}
+skinparam interface {
+  BackgroundColor #FF6600
+  BorderColor #C95000
+  FontColor #C95000
+}
+skinparam participant {
+  BackgroundColor #151652
+  BorderColor #0E0F3A
+  FontColor #FFFFFF
+}
+skinparam sequence {
+  LifeLineBorderColor #54595F
+  GroupBackgroundColor #F4F4F4
+  GroupBorderColor #D5D6D7
+  DividerBackgroundColor #F4F4F4
+  DividerBorderColor #D5D6D7
+}
+skinparam activity {
+  BackgroundColor #FFFFFF
+  BorderColor #151652
+  FontColor #151652
+  DiamondBackgroundColor #FFF4EC
+  DiamondBorderColor #F46524
+  DiamondFontColor #151652
+  StartColor #151652
+  EndColor #151652
+  BarColor #151652
+}

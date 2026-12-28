@@ -3,7 +3,7 @@
     "id": "c6",
     "type": "comment",
     "name": "BSEND / BRCV with an S7 connection",
-    "info": "In TIA Portal: Devices & networks > Connections: add an S7 connection to an unspecified partner\n(partner address = the Node-RED host), not 'active connection setup' on the PLC side.\nSet the endpoint protocol to 'S7 partner' and the TSAPs of the connection\n(local = the partner TSAP, for example 03.00; remote = the PLC TSAP, for example 10.01).\n\ns7 brcv sends a message for each block of a PLC BSEND (msg.payload Buffer, msg.rid).\ns7 bsend sends msg.payload (Buffer, byte array or string) to a PLC BRCV with R_ID 1.\nThe bsend node writes to the PLC.",
+    "info": "In TIA Portal: Devices & networks > Connections: add an S7 connection to an unspecified partner\n(partner address = the Node-RED host), not 'active connection setup' on the PLC side.\nSet the endpoint protocol to 'S7 partner' and the TSAPs of the connection\n(local = the partner TSAP, for example 03.00; remote = the PLC TSAP, for example 10.01).\n\ns7 brcv sends a message for each block of a PLC BSEND (msg.payload Buffer, msg.rid).\ns7 bsend sends msg.payload (Buffer, byte array or string) to a PLC BRCV with R_ID 1.\nThe bsend node writes to the PLC.\nSet the R_ID of the node to the R_ID of your BRCV.",
     "x": 240,
     "y": 40,
     "wires": []

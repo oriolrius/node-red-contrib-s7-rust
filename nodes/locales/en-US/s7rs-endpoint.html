@@ -1,6 +1,6 @@
 <script type="text/html" data-help-name="s7rs-endpoint">
   <p>A connection to one Siemens S7 CPU (ISO-on-TCP, port 102). The protocol runs in Rust inside
-    the Node-RED process, one thread per connection.</p>
+    the Node-RED process, in its own threads.</p>
   <h3>Details</h3>
   <h4>Protocol</h4>
   <p><code>S7comm</code> is the classic protocol: all S7 families and LOGO!, absolute addresses.
@@ -10,8 +10,10 @@
     addresses too, optional TLS and password (legitimation).</p>
   <h4>Classic connection</h4>
   <p>Rack, slot and link type come from the CPU family when they are empty
-    (S7-300: slot 2; S7-1200/1500: slot 1). With TSAPs set, rack and slot are not used.</p>
-  <p>Gap: tags in the same area and DB that are closer than N bytes are read as one block.</p>
+    (S7-300: slot 2; S7-400: slot 3; S7-1200/1500: slot 1). With a remote TSAP, rack, slot and link type are
+    not used.</p>
+  <p>Gap: tags in the same area and DB with at most N bytes between them are read as one block, when it fits in one PDU. 0: only adjacent tags
+    or tags on the same bytes; -1: never.</p>
   <p>Password (S7-300/400): the password of the protection level in the CPU properties, up to 8
     characters. It is sent on each connection, masked but not encrypted: other devices on the
     network can read it. When the CPU refuses it, the endpoint stays disconnected and tries again
@@ -79,9 +81,14 @@
     must be the address the PLC sees for Node-RED. The connection is loaded with the hardware
     configuration.</p>
   <h4>Log</h4>
-  <p>Messages go to the Node-RED log. <code>trace</code> logs every frame in hex.</p>
+  <p>Messages go to the Node-RED log. <code>trace</code> logs the messages of the protocol: it contains process data (not the login), so do
+    not publish it.</p>
   <h3>References</h3>
   <ul>
-    <li><a href="https://github.com/oriolrius/node-red-contrib-s7-rust#readme">README</a> - addresses and types</li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/endpoint/">Manual: s7 endpoint</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/start/protocols/">Choose a protocol</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/guides/certificate/">Check the PLC certificate</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/guides/tag-names/">Tag names for S7comm</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/help/troubleshooting/">Troubleshooting</a></li>
   </ul>
 </script>

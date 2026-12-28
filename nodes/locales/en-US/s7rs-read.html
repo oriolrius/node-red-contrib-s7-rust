@@ -3,21 +3,25 @@
   <h3>Inputs</h3>
   <dl class="message-properties">
     <dt class="optional">tags <span class="property-type">array</span></dt>
-    <dd>addresses to read, if the node has no tags. Also <code>msg.payload</code> as an array,
-      or one address in <code>msg.topic</code>.</dd>
+    <dd>addresses to read, only when the node has no tags (the tags of the node always win). Also
+      <code>msg.payload</code> as an array, or one address in <code>msg.topic</code>.</dd>
   </dl>
   <h3>Outputs</h3>
   <dl class="message-properties">
     <dt>payload <span class="property-type">any | object | array</span></dt>
     <dd>the value (one tag), <code>{tag: value}</code> or an array, as set in Output.
-      A bad tag gives <code>null</code>.</dd>
+      A bad tag gives <code>null</code>, and the message continues: look at
+      <code>msg.s7.errors</code> before you use the values.</dd>
+    <dt class="optional">topic <span class="property-type">string</span></dt>
+    <dd>one tag and the output "value": an empty topic gets the tag.</dd>
     <dt>s7 <span class="property-type">object</span></dt>
     <dd><code>values</code> (tag, value, quality, error), <code>errors</code> ({tag: text},
       only when a tag is bad) and <code>ms</code> (duration).</dd>
   </dl>
   <h3>Details</h3>
-  <p>All tags go in as few S7 requests as the PDU allows. Times are ISO strings. 64-bit
-    integers outside ±2<sup>53</sup> are strings.</p>
+  <p>All tags go in as few S7 requests as the PDU allows. Dates are ISO strings, durations are numbers (a large <code>LTIME</code> can be a string). 64-bit
+    integers outside ±2<sup>53</sup> are strings. When the complete request fails (no connection, timeout), there is
+    no output message: use a Catch node.</p>
   <h4>Addresses</h4>
   <ul>
     <li>Siemens: <code>DB1.DBW2:int</code>, <code>MD12:real</code>, <code>M0.1</code>,
@@ -32,6 +36,8 @@
   </ul>
   <h3>References</h3>
   <ul>
-    <li><a href="https://github.com/oriolrius/node-red-contrib-s7-rust#addresses">Address syntax and types</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/read/">Manual: s7 read</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/reference/addresses/">Addresses</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/reference/data-types/">Data types</a></li>
   </ul>
 </script>

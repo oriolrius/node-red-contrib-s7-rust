@@ -3,7 +3,7 @@
     "id": "c1",
     "type": "comment",
     "name": "Read and write with S7comm (classic)",
-    "info": "Set the PLC address in the endpoint.\nS7-1200/1500: enable PUT/GET access and use DBs that are not optimized.\n\nThe read node reads three tags every second and sends {tag: value}.\nThe write node takes msg.topic = tag, or msg.payload = {tag: value, ...}.",
+    "info": "Set the PLC address in the endpoint.\nS7-1200/1500: enable PUT/GET access and use DBs that are not optimized.\n\nThe read node reads four tags every second and sends {tag: value}.\nThe write node takes msg.topic = tag, or msg.payload = {tag: value, ...}.\n\nThe two write buttons change the PLC: MW10, MD12, M20.0 and DB1.\nChange the tags to free addresses of your PLC first.",
     "x": 230,
     "y": 40,
     "wires": []
@@ -70,7 +70,7 @@
   {
     "id": "i2",
     "type": "inject",
-    "name": "MW10 := 123",
+    "name": "write MW10 = 123",
     "props": [
       {
         "p": "payload"
@@ -98,7 +98,7 @@
   {
     "id": "i3",
     "type": "inject",
-    "name": "several tags",
+    "name": "write more tags",
     "props": [
       {
         "p": "payload"

@@ -5,40 +5,52 @@
   <dl class="message-properties">
     <dt>payload <span class="property-type">any | object</span></dt>
     <dd>one message per tag: the value, and <code>msg.topic</code> is the tag.
-      One message with all tags: <code>{tag: value}</code> with the last value of each tag.</dd>
+      One message with all tags: <code>{tag: value}</code> with the last value of each tag that
+      came until now.</dd>
     <dt>quality <span class="property-type">string | object</span></dt>
-    <dd><code>good</code> or <code>bad</code>. A bad tag also has <code>msg.error</code>.</dd>
+    <dd><code>good</code> or <code>bad</code>. A bad tag also has <code>msg.error</code>. All tags mode: an
+      object <code>{tag: quality}</code>, and the error texts are in <code>msg.s7.values</code> (only the tags of this
+      message).</dd>
     <dt class="optional">changed <span class="property-type">array</span></dt>
-    <dd>all tags mode only: the tags that changed in this cycle.</dd>
+    <dd>all tags mode only: the tags of this message. When the node sends every cycle, also
+      the tags with the same value.</dd>
     <dt>ts <span class="property-type">string</span></dt>
-    <dd>start time of the read cycle (ISO, UTC). PLC subscription: the PLC time of the
+    <dd>time after the read (ISO, UTC). PLC subscription: the PLC time of the
       notification, when the PLC sends one (S7-1500), else the receive time.</dd>
   </dl>
   <h3>Details</h3>
   <p>A Rust thread reads the tags and compares the raw PLC bytes. Node-RED gets no message when
-    nothing changed. A change of quality (for example, the PLC goes away) is also a change.</p>
-  <p>The first cycle sends all tags. Clear "send only values that changed" to send every cycle.</p>
-  <p>S7CommPlus: a structure or a whole DB (<code>"DB_Opt".st</code>, <code>"DB_Opt"</code>) gives an
+    nothing changed. A change of quality (for example, the PLC goes away) is also a change. A PLC subscription with
+    S7CommPlus is different: when the connection is lost, the node sends no <code>bad</code> value. Use a Status node
+    to see it.</p>
+  <p>The first cycle sends all tags (one message for each tag, or one with all). Clear "send only values that changed" to send every cycle.</p>
+  <p>S7CommPlus, or S7comm with "Tag names" in the endpoint: a structure or a whole DB (<code>"DB_Opt".st</code>, <code>"DB_Opt"</code>) gives an
     object. The node sends the complete object when one of its members changes.</p>
   <h4>Fast while</h4>
   <p>Conditional rate: while this tag is true (or not zero), the node reads every <code>N</code> ms
     instead of the interval. The node does not send the condition tag, unless it is also in the list.</p>
   <h4>Mode</h4>
-  <p><b>read cyclically</b>: the node reads every interval (all protocols).</p>
-  <p><b>PLC subscription</b>: the PLC sends the values, so there is no read request per cycle. The
-    first message has all tags, the next ones only the values that changed. "Fast while" and "send
+  <p><b>read cyclically</b>: the node reads every interval (S7comm and S7CommPlus).</p>
+  <p><b>PLC subscription</b>: the PLC sends the values, so there is no read request per cycle. First each tag comes one time, in one or more messages, then only the values that changed. "Fast while" and "send
     only values that changed" do not apply. After a reconnect the node subscribes again. If the PLC
     refuses the subscription (for example, no free resources), the node reads cyclically until the
-    next deploy and logs a warning.</p>
+    next deploy and logs a warning. It then uses the saved values of "Fast while" and "send only values that
+    changed", which the form hides in this mode.</p>
   <ul>
-    <li><b>S7CommPlus</b>: the interval is the cycle time (100 ms or more). The PLC checks the tags
+    <li><b>S7CommPlus</b>: the interval is the cycle time (use 100 ms or more). The PLC checks the tags
       each cycle and sends only the changes.</li>
     <li><b>S7comm, S7-300/400</b> (cyclic data): the PLC sends all values each period, and the node
       compares them. The PLC knows the periods 100 to 900 ms, 1 to 9 s and 10 to 90 s, in steps of
-      100 ms, 1 s and 10 s. Another interval becomes the next shorter period. All watch nodes of an
+      100 ms, 1 s and 10 s. Another interval becomes the next shorter period (at least 100 ms, at most 90 s). All watch nodes of an
       endpoint use one more connection of the PLC. When this connection fails three times in a row,
       the node also reads cyclically until the next deploy.</li>
     <li><b>S7comm, other CPUs</b> (S7-1200/1500, S7-200, LOGO!) do not have cyclic data: the node
       reads cyclically.</li>
+  </ul>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/watch/">Manual: s7 watch</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/guides/errors/">Handle errors</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/reference/addresses/">Addresses</a></li>
   </ul>
 </script>

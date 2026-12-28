@@ -18,7 +18,9 @@
   <h4>Both protocols</h4>
   <ul>
     <li><code>status</code>: connection state, requests, errors, latency percentiles</li>
-    <li><code>cpuState</code>: RUN or STOP</li>
+    <li><code>cpuState</code>: <code>{state, code}</code>. S7comm: <code>RUN</code>, <code>STOP</code>,
+      <code>STARTUP</code> or <code>unknown</code>. S7CommPlus: only <code>RUN</code> or <code>unknown</code>, thus not
+      a check for STOP</li>
   </ul>
   <h4>S7comm</h4>
   <ul>
@@ -39,7 +41,7 @@
     <li><code>clock</code>, <code>setClock {time?}</code>, <code>syncClock {thresholdMs}</code>: PLC clock</li>
     <li><code>blocks</code>, <code>listBlocks {type}</code>, <code>blockInfo {type, number}</code></li>
     <li><code>alarms</code>: active alarms (S7-300/400); <code>acknowledge {ids, all}</code>: as with
-      S7CommPlus (<b>writes to the PLC</b>), also returns <code>failed</code></li>
+      S7CommPlus (<b>writes to the PLC</b>), and also returns <code>failed</code></li>
     <li><code>compress</code>: moves the blocks in the memory of an S7-300/400 together, so that the
       free memory is one area. <b>Changes the memory of the PLC.</b></li>
     <li><code>copyRamToRom</code>: copies the work memory of an S7-300/400 to the load memory. <b>The
@@ -56,7 +58,8 @@
         <code>fingerprint</code> (SHA-256), <code>pem</code>, <code>check</code> (the check
         of the endpoint), and <code>refused</code>: true when the check refused this certificate
         (then <code>error</code> has the reason)</li>
-    <li><code>dbs</code>: data blocks; <code>browse</code>: all symbols with their types</li>
+    <li><code>dbs</code>: data blocks; <code>browse</code>: the symbols that the PLC
+      shows, with their types (a symbol that is not in the list can exist)</li>
     <li><code>alarms {all}</code>: active alarms; <code>limits</code>: system limits</li>
       <li><code>acknowledge {ids, all}</code>: acknowledges alarms (ids <code>"0x…"</code>, or
         <code>all: true</code> for every alarm that waits). <b>Writes to the PLC.</b> Returns
@@ -75,4 +78,9 @@
     The node waits 15 seconds or the timeout of the endpoint, the longer one. When the CPU refuses them (for example, some CPUs take them only in STOP), the node gives the error. After an error
     "not confirmed", check the PLC: it can have done it. STOP/START of the CPU and
     block upload are not available.</p>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/reference/info-actions/">All actions with their results</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/info/">Manual: s7 info</a></li>
+  </ul>
 </script>

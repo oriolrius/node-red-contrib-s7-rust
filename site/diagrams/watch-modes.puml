@@ -1,0 +1,24 @@
+@startuml
+!include puml-theme-oriolrius.puml
+participant "PLC" as P
+participant "s7 endpoint\n(Rust)" as E
+participant "s7 watch" as W
+== Read cyclically (all protocols) ==
+loop each interval
+  E -> P : read all tags
+  P --> E : values
+  alt a value changed
+    E -> W : changed values
+  else nothing changed
+    E -> E : no message
+  end
+end
+== PLC subscription (S7CommPlus) ==
+E -> P : subscribe, cycle = interval
+P --> E : all values
+E -> W : all tags
+loop when a value changes
+  P --> E : changed values
+  E -> W : changed values
+end
+@enduml

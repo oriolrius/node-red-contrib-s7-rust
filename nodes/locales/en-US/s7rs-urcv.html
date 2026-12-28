@@ -19,7 +19,13 @@
     get every USEND.</p>
   <p>The PLC sends only while Node-RED is connected: a USEND without a connection ends with an error
     in the PLC (STATUS of USEND). USENDs that come before the first <code>s7 urcv</code> node of the
-    endpoint starts go to that node (at most 100).</p>
+    endpoint starts go to that node (at most 100), before the filter of its R_ID. When more than 1000
+    USENDs wait for a node, the new ones are lost.</p>
   <p>Decode the bytes with a function node (<code>msg.payload[1].readInt16BE(0)</code>, …): the PLC
     sends its SD areas in S7 byte order (big endian).</p>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/usend-urcv/">Manual: s7 usend and s7 urcv</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/plc/s7-connection/">Make the S7 connection in TIA Portal</a></li>
+  </ul>
 </script>

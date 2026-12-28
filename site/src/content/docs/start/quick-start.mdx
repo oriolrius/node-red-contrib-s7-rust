@@ -1,0 +1,112 @@
+---
+title: Read your first tag
+description: Make a Node-RED flow that reads one tag of a Siemens S7 PLC, in five minutes.
+---
+
+import { Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+This flow only reads. You need the IP address of the PLC and one tag that you know.
+
+## Make the flow
+
+<Steps>
+
+1. Drag **inject**, **s7 read** and **debug** to the flow. Connect them in this sequence.
+
+2. Open **s7 read**. At **PLC**, select **+** to make a new endpoint.
+
+3. Fill in the endpoint:
+
+   <Tabs syncKey="protocol">
+   <TabItem label="S7-1200/1500 (S7CommPlus)">
+
+   | Field | Value |
+   |---|---|
+   | Protocol | S7CommPlus |
+   | Host | the IP address of the PLC |
+   | TLS 1.3 | on. Off only for a first generation S7-1200 before V4.5 and an S7-1500 before V2.9 |
+   | Password | only when the access level of the CPU needs one. First [check the certificate](/node-red-contrib-s7-rust/guides/certificate/): without the check, another device can read the password |
+
+   </TabItem>
+   <TabItem label="S7-300/400 (S7comm)">
+
+   | Field | Value |
+   |---|---|
+   | Protocol | S7comm |
+   | Host | the IP address of the PLC |
+   | CPU | S7-300 or S7-400 |
+   | Rack / Slot | empty: slot 2 for an S7-300, slot 3 for an S7-400 |
+
+   </TabItem>
+   <TabItem label="S7-1200/1500 (S7comm)">
+
+   | Field | Value |
+   |---|---|
+   | Protocol | S7comm |
+   | Host | the IP address of the PLC |
+   | CPU | S7-1200 or S7-1500 |
+
+   The CPU must permit PUT/GET and the DB must not be optimized. See [S7-1200 and S7-1500](/node-red-contrib-s7-rust/plc/s7-1200-1500/).
+
+   </TabItem>
+   </Tabs>
+
+4. Select **Add**. In **Tags**, write one tag:
+
+   <Tabs syncKey="protocol">
+   <TabItem label="S7-1200/1500 (S7CommPlus)">
+
+   ```text
+   "Line1".speed
+   ```
+
+   </TabItem>
+   <TabItem label="S7-300/400 (S7comm)">
+
+   ```text
+   DB1.DBW2:int
+   ```
+
+   </TabItem>
+   <TabItem label="S7-1200/1500 (S7comm)">
+
+   ```text
+   DB1.DBW2:int
+   ```
+
+   </TabItem>
+   </Tabs>
+
+5. Select **Done**, then **Deploy**. The status below the node becomes green.
+
+6. Select the button of the inject node. The value is in the debug panel.
+
+</Steps>
+
+![The flow and the result in the debug panel](../../../assets/shots/flow-quick-start.png)
+
+With one tag, `msg.payload` is the value. With more tags, it is an object with one property for each tag:
+
+```json
+{
+  "\"TestOpt\".rTemp": 21.5,
+  "\"TestOpt\".iCount": 1234,
+  "\"TestOpt\".sText": "hello s7rs"
+}
+```
+
+## When it does not work
+
+| You see | Do this |
+|---|---|
+| Red status | The text is the reason. Find it in [Error messages](/node-red-contrib-s7-rust/reference/error-messages/) |
+| `null` and a warning | The tag is bad. Set the debug node to *complete msg object* and read `msg.s7.errors`. Look also at the status of the node: a lost connection can give the same result |
+| `symbol not found` | Use [s7 info](/node-red-contrib-s7-rust/nodes/info/) → `browse` to get the exact names of the PLC |
+| `invalid address` or `object does not exist` | The DB is optimized, too short or absent: [S7-1200 and S7-1500](/node-red-contrib-s7-rust/plc/s7-1200-1500/) |
+
+## Next steps
+
+- Read on each change, without an inject node: [s7 watch](/node-red-contrib-s7-rust/nodes/watch/).
+- Write a value: [s7 write](/node-red-contrib-s7-rust/nodes/write/).
+- Find out what happens when the PLC is not reachable: [Handle errors](/node-red-contrib-s7-rust/guides/errors/).
+- Import a complete flow: [Example flows](/node-red-contrib-s7-rust/start/examples/).

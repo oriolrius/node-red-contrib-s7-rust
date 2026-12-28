@@ -5,8 +5,7 @@
   <dl class="message-properties">
     <dt>ack <span class="property-type">string | array | boolean</span></dt>
     <dd>acknowledges alarms (the coming state): an alarm id (<code>msg.topic</code> of an alarm
-      message, <code>"0x…"</code>), a list of ids, or <code>"all"</code> / <code>true</code>: every
-      active alarm that waits for acknowledgement. <b>This writes to the PLC.</b> The result comes as
+      message, <code>"0x…"</code>), a list of ids, or <code>"all"</code> / <code>true</code>: every alarm that waits for acknowledgement, also one that went. <b>This writes to the PLC.</b> The result comes as
       output messages.</dd>
   </dl>
   <h3>Outputs</h3>
@@ -20,14 +19,17 @@
       <code>ackFailed</code> (the result of <code>msg.ack</code>; <code>payload.ackResult</code> is the
       PLC code: the PLC refuses an alarm whose class needs no acknowledgement).</dd>
     <dt>payload <span class="property-type">object</span></dt>
-    <dd>the alarm: <code>id</code>, <code>name</code>, <code>state</code>, <code>allStates</code>,
-      <code>coming</code> and <code>going</code> (<code>time</code>, <code>ackTime</code>,
+    <dd>the alarm (<code>coming</code> and <code>going</code> messages): <code>id</code>, <code>name</code>, <code>state</code>, <code>allStates</code>,
+      <code>messageType</code>, <code>coming</code> and <code>going</code> (<code>state</code>, <code>time</code>, <code>ackTime</code>,
       <code>values</code>: the associated values as PLC bytes), <code>priority</code>,
       <code>alarmClass</code>, <code>seq</code>, <code>texts</code> (<code>lang</code>, <code>id</code>,
       <code>text</code>); an S7-300/400 has only <code>id</code>, <code>state</code>,
-      <code>coming</code>, <code>going</code> and <code>kind</code> (<code>ALARM_S</code>,
-      <code>ALARM_8</code>, <code>NOTIFY</code>). <code>acknowledged</code> (false: the alarm waits for acknowledgement; always
-      true for an alarm class without acknowledgement).</dd>
+      <code>coming</code>, <code>going</code>, <code>acknowledged</code> and <code>kind</code>
+      (<code>ALARM_S</code>: also for SQ, D and DQ; <code>ALARM_8</code>, <code>NOTIFY</code>). Both have <code>acknowledged</code> (false: the alarm waits
+      for acknowledgement; always true for an alarm class without acknowledgement). The messages
+      <code>acknowledged</code> and <code>ackFailed</code> have only <code>id</code>, <code>state</code> and
+      <code>ackResult</code> (S7-300/400: a message <code>acknowledged</code> also has <code>kind</code>, <code>acknowledged</code> and
+      <code>ackTime</code>).</dd>
     <dt class="optional">initial <span class="property-type">boolean</span></dt>
     <dd>true for the alarms that were active when the subscription started.</dd>
     <dt>ts <span class="property-type">string</span></dt>
@@ -46,11 +48,12 @@
     TIA Portal layout but sends no alarms with it). Select a layout when the automatic one gets no
     alarms.</p>
   <p>Alarm texts come from the PLC when the project has them (alarm text of the Program_Alarm
-    instance).</p>
+    instance). With an S7-1500 the node asks for the English texts (1033): a project without them gives an empty
+    list.</p>
   <h4>S7-300/400</h4>
   <p>The node gets the messages of the blocks <code>ALARM_S</code>, <code>ALARM_SQ</code>,
     <code>ALARM_D</code>, <code>ALARM_DQ</code>, and of <code>ALARM</code>, <code>ALARM_8</code>,
-    <code>NOTIFY</code> (S7-400). They have no texts: the texts are only in the STEP 7 project.
+    <code>ALARM_8P</code>, <code>NOTIFY</code>, <code>NOTIFY_8P</code> (S7-400). They have no texts: the texts are only in the STEP 7 project.
     <code>ALARM_SQ</code> and <code>ALARM_DQ</code> need acknowledgement. All alarm nodes of an endpoint
     share one more connection to the PLC. After a STOP or a restart the PLC forgets its alarms: the node reads
     the active alarms again. An S7-1200/1500 has no alarms with S7comm: use S7CommPlus.</p>
@@ -60,4 +63,9 @@
     before the acknowledgement still waits for it (the PLC keeps it in its list). The node status shows
     the active alarms and how many alarms wait for acknowledgement. The PLC sends no new coming/going message for
     the acknowledgement: the node sends <code>acknowledged</code> and updates its list.</p>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/alarms/">Manual: s7 alarms</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/guides/errors/">Handle errors</a></li>
+  </ul>
 </script>

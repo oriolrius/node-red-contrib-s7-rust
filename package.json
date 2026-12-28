@@ -20,7 +20,7 @@
     "bsend",
     "brcv"
   ],
-  "homepage": "https://github.com/oriolrius/node-red-contrib-s7-rust#readme",
+  "homepage": "https://oriolrius.github.io/node-red-contrib-s7-rust/",
   "bugs": {
     "url": "https://github.com/oriolrius/node-red-contrib-s7-rust/issues"
   },

@@ -1,7 +1,6 @@
 <script type="text/html" data-help-name="s7rs-brcv">
   <p>Receives the data blocks that the PLC sends with <code>BSEND</code> (S7 communication over an
-    S7 connection). One message per block. The endpoint must use the protocol <i>S7 partner
-    (BSEND/BRCV)</i>.</p>
+    S7 connection). One message per block. The endpoint must use the protocol <i>S7 partner</i>.</p>
   <h3>Outputs</h3>
   <dl class="message-properties">
     <dt>payload <span class="property-type">Buffer</span></dt>
@@ -16,7 +15,13 @@
     get every block.</p>
   <p>The PLC sends only while Node-RED is connected: a BSEND without a connection ends with an error
     in the PLC (STATUS of BSEND). Blocks that come before the first <code>s7 brcv</code> node of the
-    endpoint starts go to that node (at most 100).</p>
+    endpoint starts go to that node (at most 100), before the filter of its R_ID. When more than 1000
+    blocks wait for a node, the new ones are lost.</p>
   <p>Decode the bytes with a function node (<code>msg.payload.readInt16BE(0)</code>, …): the PLC sends
     the memory of its BSEND area in S7 byte order (big endian).</p>
+  <h3>References</h3>
+  <ul>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/nodes/bsend-brcv/">Manual: s7 bsend and s7 brcv</a></li>
+    <li><a href="https://oriolrius.github.io/node-red-contrib-s7-rust/plc/s7-connection/">Make the S7 connection in TIA Portal</a></li>
+  </ul>
 </script>
