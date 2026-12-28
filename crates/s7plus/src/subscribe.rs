@@ -57,6 +57,9 @@ const NOTIF_VALUE92: u8 = 0x92; // u32 ref + value (S7-1200)
 const NOTIF_VALUE9B: u8 = 0x9b; // vlq ref + value
 const NOTIF_STATUS9C: u8 = 0x9c; // u32, then unknown data (variable status table)
 
+/// Offset of the credit tick in the body: subscription id and three u16 before it.
+const CREDIT_TICK_OFFSET: usize = 10;
+
 /// Decodes the body of an 0x33 message. The S7-1200 FW V3 sends no change
 /// counter between the sequence number and the items; newer firmware sends
 /// one byte (or 0 + an 8-byte timestamp). The layouts are tried in order and
@@ -307,15 +310,30 @@ impl Subscription {
     /// Waits for the next notification of this subscription and renews the
     /// credit limit one tick before it runs out. The client mutex is held
     /// while waiting: use short timeouts when other threads share the client.
+    ///
+    /// The tick of the PLC is one byte (…254, 255, 0, 1…) and the PLC stops when
+    /// it is equal to the limit, so 0 is a limit as any other one: the distance
+    /// to the limit is modulo 256.
     pub fn next(&mut self, c: &Client, timeout: Duration) -> Result<Notification> {
         let mut conn = c.conn_low_priority();
         let m = conn.wait_notification(timeout, self.object_id)?;
-        let n = decode_notification(&m.body)?;
-        if self.credit > 0 && n.credit_tick as i16 >= self.credit - 1 {
-            self.credit = ((self.credit as i32 + self.step as i32) % 255) as i16;
-            conn.set_variable_no_reply(self.object_id, ATTR_SUB_CREDIT_LIMIT, &Value::int(self.credit))?;
+        // before the decoding: a notification that does not decode also uses a credit
+        if let Some(tick) = m.body.get(CREDIT_TICK_OFFSET) {
+            if self.credit >= 0 && (self.credit as u8).wrapping_sub(*tick) <= 1 {
+                self.credit = ((self.credit as i32 + self.step as i32) % 255) as i16;
+                conn.set_variable_no_reply(self.object_id, ATTR_SUB_CREDIT_LIMIT, &Value::int(self.credit)).map_err(|e| {
+                    // a time-out here is not an idle wait: the PLC does not have the new
+                    // limit (or only a part of the request), so the connection is lost
+                    if e.is_timeout() {
+                        let text = "the renewal of the subscription credit timed out";
+                        Error::Io(std::io::Error::new(std::io::ErrorKind::BrokenPipe, text))
+                    } else {
+                        e
+                    }
+                })?;
+            }
         }
-        Ok(n)
+        decode_notification(&m.body)
     }
 
     /// Calls f for every notification until `stop` is set or an error other

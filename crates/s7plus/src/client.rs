@@ -156,6 +156,9 @@ pub(crate) struct Conn {
     pub(crate) protocol_ver: u8,
     notifications: VecDeque<Message>,
     no_reply: HashSet<u16>,
+    /// Test: the next writes without a reply give this error kind.
+    #[cfg(test)]
+    pub(crate) no_reply_error: Option<std::io::ErrorKind>,
     pub(crate) oms_secret: Option<Vec<u8>>,
     closed: bool,
 }
@@ -235,6 +238,8 @@ impl Client {
             protocol_ver: 0,
             notifications: VecDeque::new(),
             no_reply: HashSet::new(),
+            #[cfg(test)]
+            no_reply_error: None,
             oms_secret: None,
             closed: false,
         };
@@ -914,6 +919,10 @@ impl Conn {
     /// SetVariable with transport flags 0x74 (no response wanted), as the
     /// reference does for the subscription credit limit.
     pub(crate) fn set_variable_no_reply(&mut self, object: u32, attr: u32, v: &Value) -> Result<()> {
+        #[cfg(test)]
+        if let Some(k) = self.no_reply_error {
+            return Err(Error::Io(k.into()));
+        }
         let body = self.set_variable_body(object, attr, v);
         let ver = self.protocol_ver;
         let seq = self.send_req(ver, FN_SET_VARIABLE, 0x74, body)?;
