@@ -22,7 +22,7 @@ A new endpoint connects when you **deploy** it. The nodes below then show the st
 | Timeout (ms) | 5000 | Maximum time for one request |
 | Attempts | 3 | How many times the node tries a request when the **connection** fails. Not used with S7 partner |
 | Reconnect (ms) | 5000 | Time between two tries to connect |
-| Log | warn | `error`, `warn`, `info`, `debug` or `trace`. `trace` writes the messages of the protocol (not with S7 partner). It can contain data of the login: do not publish it |
+| Log | warn | `error`, `warn`, `info`, `debug` or `trace`. `trace` writes the messages of the protocol (not with S7 partner). They contain process data, and with S7CommPlus in versions up to 1.9.0 also data of the login: do not publish this log |
 
 ## S7CommPlus
 

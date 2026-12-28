@@ -62,7 +62,7 @@ The messages go to the log of Node-RED. The field **Log** of the endpoint sets t
 | `warn` | normal operation |
 | `info` | also connections and reconnections |
 | `debug` | to find a problem |
-| `trace` | the messages of the protocol, also with data of the login. Do not publish this log. The log gets large and contains process data: use it for some minutes |
+| `trace` | the messages of the protocol. They contain process data: do not publish this log. The log gets large: use it for some minutes. The messages of the login are not shown, but **versions up to 1.9.0** show them with S7CommPlus: such a log can contain data of the password |
 
 The log of the endpoint is **not** in the debug panel. It is in the log of Node-RED: the terminal, `journalctl -u nodered -f`, or `docker logs -f <container>`.
 

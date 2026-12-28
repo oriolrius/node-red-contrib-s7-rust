@@ -29,7 +29,8 @@ Without code: connect an **inject** node. At `msg.payload`, select the type *num
 
 ### 2. The payload is an object
 
-With an empty tag, each property is a tag and its value:
+With an empty tag and a payload with names and values, each property is a tag and its value. Arrays, a `Buffer`, a `Uint8Array` (and the other typed
+arrays) and a `Date` are values, not a list of tags: see way 3.
 
 ```js
 msg.payload = {
@@ -41,7 +42,7 @@ return msg;
 
 ### 3. The tag is in the topic
 
-With an empty tag and a payload that is not an object, `msg.topic` is the tag:
+With an empty tag and a payload that is one value (a number, a text, true or false, an array, a `Buffer`, a typed array or a `Date`), `msg.topic` is the tag:
 
 ```js
 msg.topic = 'MW10:int';
