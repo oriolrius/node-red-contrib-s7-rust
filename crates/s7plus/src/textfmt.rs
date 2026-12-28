@@ -122,7 +122,7 @@ pub fn unhex(s: &str) -> Option<Vec<u8>> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
 }
 
-/// Signed integer of `bits` bits with optional base prefix (0x, 0o, 0b, leading 0 = octal).
+/// Signed integer of `bits` bits with optional base prefix (0x, 0o, 0b; leading zeros are decimal).
 pub fn parse_int(s: &str, bits: u32) -> Option<i64> {
     let (neg, body) = match s.as_bytes().first() {
         Some(b'-') => (true, &s[1..]),
@@ -144,7 +144,7 @@ pub fn parse_int(s: &str, bits: u32) -> Option<i64> {
     }
 }
 
-/// Unsigned integer of `bits` bits with optional base prefix (0x, 0o, 0b, leading 0 = octal).
+/// Unsigned integer of `bits` bits with optional base prefix (0x, 0o, 0b; leading zeros are decimal).
 pub fn parse_uint(s: &str, bits: u32) -> Option<u64> {
     parse_uint_body(s, bits)
 }
@@ -160,8 +160,6 @@ fn parse_uint_body(s: &str, bits: u32) -> Option<u64> {
         (2, r.to_string(), true)
     } else if let Some(r) = lower.strip_prefix("0o") {
         (8, r.to_string(), true)
-    } else if lower.len() > 1 && lower.starts_with('0') {
-        (8, lower[1..].to_string(), true)
     } else {
         (10, lower.clone(), false)
     };

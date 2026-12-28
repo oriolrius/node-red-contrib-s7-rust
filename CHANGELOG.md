@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `s7 write`: a text with leading zeros is a decimal number: `"010"` writes 10. Before it was octal and wrote 8, and
+  `"08"` was an error. Use `0o`, `0x` or `0b` for another base.
 - S7CommPlus: `s7 watch` in mode "PLC subscription" and `s7 alarms` (S7-1500) stopped without an error after
   about 256 notifications of the PLC, while the endpoint stayed connected: 26 seconds with changes every 100 ms.
   The PLC sends notifications up to a credit limit that the client renews. The limit goes from 250 to 0, and the
