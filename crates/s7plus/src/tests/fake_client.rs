@@ -16,7 +16,9 @@ use crate::textfmt::{duration_string, DateTime};
 use crate::tls::{CertVerify, NssKeyLog, SharedBuf, TlsOptions};
 use crate::value::Value;
 use crate::wire::{Reader, Writer};
-use crate::{decode_alarm, AlarmSubOptions, Client, Error, Group, Options, Shape, Symbol, OP_STATE_RUN, OP_STATE_STOP};
+use crate::{
+    decode_alarm, AlarmSubOptions, Client, Error, Group, Level, Logger, Options, Shape, Symbol, TraceFn, OP_STATE_RUN, OP_STATE_STOP,
+};
 
 fn dial(f: &FakePlc, mut o: Options) -> Client {
     o.addr = f.addr();
@@ -539,6 +541,24 @@ fn legacy_legitimation_fake() {
         assert!(s.model.legit_ok && s.model.legit_kind == "legacy", "legitimation ok={} kind={}", s.model.legit_ok, s.model.legit_kind);
     }
     assert_eq!(c.protection_level().unwrap(), ACCESS_FULL);
+    // the trace has no data of the login: the challenge and the response give SHA1(password)
+    let log = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let l2 = log.clone();
+    let logger: Arc<dyn Logger> = Arc::new(move |_: Level, m: &str| l2.lock().unwrap().push(m.to_string()));
+    let seen = Arc::new(std::sync::Mutex::new(0usize));
+    let s2 = seen.clone();
+    let trace: TraceFn = Arc::new(move |_, _| *s2.lock().unwrap() += 1);
+    f.lock().model.legit_ok = false;
+    f.lock().model.protection = ACCESS_HMI;
+    let c = dial(&f, Options { password: "s3cret".into(), logger: Some(logger), trace: Some(trace), ..Default::default() });
+    assert!(f.lock().model.legit_ok);
+    let n = *seen.lock().unwrap();
+    let lines = log.lock().unwrap().clone();
+    assert_eq!(lines.iter().filter(|m| m.ends_with("(login, not shown)")).count(), 4, "{lines:?}");
+    assert_eq!(lines.iter().filter(|m| m.starts_with("s7plus: > ") || m.starts_with("s7plus: < ")).count(), n + 4, "{lines:?}");
+    // the trace works again after the login
+    c.protection_level().unwrap();
+    assert_eq!(*seen.lock().unwrap(), n + 2);
     // FW V3 (no TLS, below the reference's minimum): refused locally
     let f2 = FakePlc::start().unwrap();
     f2.lock().model.protection = ACCESS_HMI;

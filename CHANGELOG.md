@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- S7CommPlus: with the log level `trace`, the log does not show the messages of the login. Before, the log of a CPU with
+  the old login had enough data to calculate the SHA-1 of the password. If you published such a log, change the password.
+- `s7 write`: a `Uint8Array` (and the other typed arrays) is an array of values, also with the tag in `msg.topic`.
+  Before, the node took its indexes for tags.
 - `s7 write`: a text with leading zeros is a decimal number: `"010"` writes 10. Before it was octal and wrote 8, and
   `"08"` was an error. Use `0o`, `0x` or `0b` for another base.
 - S7CommPlus: `s7 watch` in mode "PLC subscription" and `s7 alarms` (S7-1500) stopped without an error after

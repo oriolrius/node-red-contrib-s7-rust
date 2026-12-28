@@ -148,6 +148,8 @@ pub(crate) struct Conn {
     pub(crate) integrity: bool,
     logger: Option<Arc<dyn Logger>>,
     trace: Option<TraceFn>,
+    /// The login: the trace shows no message content (it has data of the password).
+    pub(crate) hide_trace: bool,
     seq: u16,
     integ_set: u32,
     integ_get: u32,
@@ -230,6 +232,7 @@ impl Client {
             integrity: o.integrity,
             logger: o.logger.clone(),
             trace: o.trace.clone(),
+            hide_trace: false,
             seq: 0,
             integ_set: 0,
             integ_get: 0,
@@ -725,6 +728,10 @@ impl Conn {
     }
 
     fn trace(&self, dir: &str, m: &Message) {
+        if self.hide_trace {
+            log_with(&self.logger, Level::Trace, || format!("s7plus: {dir} (login, not shown)"));
+            return;
+        }
         if let Some(t) = &self.trace {
             t(dir, m);
         }

@@ -233,6 +233,14 @@ impl Client {
         if lvl <= ACCESS_FULL || password.is_empty() {
             return Ok(());
         }
+        // no trace: the legacy response is SHA1(password) XOR the challenge
+        self.conn().hide_trace = true;
+        let r = self.login(mode, password, username);
+        self.conn().hide_trace = false;
+        r
+    }
+
+    fn login(&self, mode: LegitMode, password: &str, username: &str) -> Result<()> {
         let ch = self.challenge()?;
         let session = self.session();
         let e = if mode == LegitMode::Legacy {
