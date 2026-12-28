@@ -403,6 +403,30 @@ fn subscription_fake() {
     assert_eq!(f.subscriptions(), 0, "subscriptions left");
 }
 
+// The credit tick is one byte. The limit goes 250, 0, 5: up to 1.9.0 the client
+// did not renew the limit 0 and the PLC sent nothing more (seen with PLCSIM
+// Advanced after 256 notifications).
+#[test]
+fn subscription_credit_wraps() {
+    let f = FakePlc::start().unwrap();
+    f.lock().model.sub_first_tick = 238;
+    let c = dial(&f, Options::default());
+    let speed = c.resolve_tag("Speed").unwrap();
+    let mut sub =
+        c.subscribe(std::slice::from_ref(&speed.addr), SubOptions { cycle_ms: 10, credit_limit: 240, ..Default::default() }).unwrap();
+    let mut ticks = Vec::new();
+    for i in 0..40 {
+        match sub.next(&c, Duration::from_secs(1)) {
+            Ok(n) => ticks.push(n.credit_tick),
+            Err(e) => panic!("after {i} notifications (ticks {ticks:?}): {e}"),
+        }
+    }
+    assert!(ticks.contains(&255) && ticks.contains(&0) && ticks.contains(&20), "ticks {ticks:?}");
+    let sets = f.lock().model.credit_sets.clone();
+    assert!(sets.starts_with(&[245, 250, 0, 5, 10]), "credit renewals {sets:?}");
+    sub.close(&c).unwrap();
+}
+
 // S7-1500 FW V4.x (PLCSIM S4.1): with cycle time 0 only the first
 // notification comes; with a cycle time the changes come too.
 #[test]

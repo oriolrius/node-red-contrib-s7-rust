@@ -106,6 +106,9 @@ pub struct FakeModel {
     /// S7-1500 FW V4.x (PLCSIM S4.1): a subscription with cycle time 0 gets
     /// the first notification only, no changes.
     pub sub_needs_cycle: bool,
+    /// Credit tick before the first notification (0 in a PLC): a test sets it
+    /// near 255 to see the wrap without hundreds of notifications.
+    pub sub_first_tick: u8,
     /// S7-1500 FW V4.x (PLCSIM S4.1): an alarm subscription without the
     /// S7CommPlusDriver attributes (TIA Portal layout) gets no notifications.
     pub alarm_needs_reference: bool,
@@ -967,7 +970,8 @@ impl Fake {
 
     /// Answers a CreateObject of class 1001: parses the reference list (1048)
     /// and starts a pump that sends notifications while the credit limit
-    /// allows it (tick < limit), like the PLC.
+    /// allows it (it stops when the one-byte tick is equal to the limit), like the
+    /// PLC.
     fn create_subscription(&self, ver: u8, m: &Message, obj: Option<Object>) -> bool {
         let mut w = Writer::new();
         let Some(obj) = obj.filter(|o| o.class == CLASS_SUBSCRIPTION) else {
@@ -998,7 +1002,7 @@ impl Fake {
             let alarm = alarm_ref
                 .filter(|r| !(md.alarm_needs_reference && r.attr(ATTR_ALARM_SUB_REF_SEND_TEXTS).is_none()))
                 .map(|_| (id + 1, Vec::new()));
-            let mut s = FakeSub { id, refs: HashMap::new(), credit: -1, tick: 0, trigger: tx, changes, alarm };
+            let mut s = FakeSub { id, refs: HashMap::new(), credit: -1, tick: md.sub_first_tick, trigger: tx, changes, alarm };
             if let Some(c) = obj.attr(ATTR_SUB_CREDIT_LIMIT).and_then(|v| v.v.as_i16()) {
                 s.credit = c;
             }
@@ -1066,7 +1070,7 @@ fn pump(state: Arc<Mutex<FakeState>>, link: SharedLink, ver: u8, id: u32, rx: Re
             let mut st = lock(&state);
             let FakeState { mem, model, .. } = &mut *st;
             let Some(s) = model.subs.get_mut(&id) else { return };
-            if s.credit >= 0 && s.tick as i16 >= s.credit {
+            if s.credit >= 0 && s.tick == s.credit as u8 {
                 continue;
             }
             s.tick = s.tick.wrapping_add(1);
@@ -1384,6 +1388,7 @@ impl FakeModel {
             credit_sets: Vec::new(),
             explores: Vec::new(),
             sub_needs_cycle: false,
+            sub_first_tick: 0,
             alarm_needs_reference: false,
             ack_required: Default::default(),
         };

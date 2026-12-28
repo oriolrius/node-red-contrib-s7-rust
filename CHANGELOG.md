@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- S7CommPlus: `s7 watch` in mode "PLC subscription" and `s7 alarms` (S7-1500) stopped without an error after
+  about 256 notifications of the PLC, while the endpoint stayed connected: 26 seconds with changes every 100 ms.
+  The PLC sends notifications up to a credit limit that the client renews. The limit goes from 250 to 0, and the
+  client did not renew the limit 0. Now it does. Measured with a simulated S7-1500 (PLCSIM Advanced): 574
+  notifications without a gap, before 256.
+
 ## [1.9.0] - 2026-12-28
 
 ### Fixed
