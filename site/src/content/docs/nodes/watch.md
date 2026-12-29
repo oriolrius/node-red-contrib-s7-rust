@@ -37,8 +37,8 @@ Sends a message when a value changes. The node has no input: it starts at deploy
 Start with *read cyclically*. Change to *PLC subscription* for many tags that change seldom, or to decrease the load of the network.
 
 :::caution[Versions up to 1.9.0: use *read cyclically* with S7CommPlus]
-The subscription of S7CommPlus stops without an error after about 256 notifications. A tag that changes each second stops after about 4 minutes. The
-correction is in the version after 1.9.0. See the
+The subscription of S7CommPlus stops without an error after about 256 notifications. A tag that changes each second stops after about 4 minutes. Version 1.9.1
+corrects this. See the
 [changelog](https://github.com/oriolrius/node-red-contrib-s7-rust/blob/main/CHANGELOG.md).
 :::
 

@@ -21,7 +21,7 @@ Sends a message when a PLC alarm comes or goes. The PLC sends the alarms: there 
 | S7CommPlus | automatic | Layout of the subscription. Change it only when no alarm arrives |
 
 :::caution[Versions up to 1.9.0]
-With an S7-1500, the alarms stop without an error after about 256 notifications of the PLC. The correction is in the version after 1.9.0.
+With an S7-1500, the alarms stop without an error after about 256 notifications of the PLC. Version 1.9.1 corrects this.
 :::
 
 ## Output
