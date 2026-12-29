@@ -28,7 +28,7 @@ All notable changes to this project are documented here. The format follows
 - `s7 write`: a `Uint8Array` (and the other typed arrays) is an array of values, also with the tag in `msg.topic`.
   Before, the node took its indexes for tags.
 - `s7 write`: a text with leading zeros is a decimal number: `"010"` writes 10. Before it was octal and wrote 8, and
-  `"08"` was an error. Use `0o`, `0x` or `0b` for another base. This is also for a numeric character code of a `CHAR`, and
+  `"08"` was an error. Use `0o`, `0x` or `0b` for another base. This is also for the numeric code of a `CHAR` at an address, and
   for a numeric block type of `s7 info` (`listBlocks`, `blockInfo`): `"010"` was OB (8) and is now DB (10).
 - S7CommPlus: `s7 watch` in mode "PLC subscription" and `s7 alarms` (S7-1500) stopped without an error after
   about 256 notifications of the PLC, while the endpoint stayed connected: 26 seconds with changes every 100 ms.
