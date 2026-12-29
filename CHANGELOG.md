@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-12-29
+
+No change in the nodes, in the Rust code or in the editor.
+
+### Changed
+
+- The binaries are built with cargo-zigbuild 0.25.1 (before: 0.24.1).
+- CI: `actions/setup-node` 7.2.0 and CodeQL Action 4.39.7 (corrects GHSA-r4rr-x8p7-qv2x).
+- Development dependencies: the tests use Node-RED 5.0.12 and 4.1.20, and an empty local package in place of `npm`;
+  `tar`, `parse5` and `cheerio` have security fixes. `domutils` and `css-what` still have open alerts: the HTML node of
+  Node-RED does not work with the corrected versions. The published package has no runtime dependencies.
+
 ## [1.9.1] - 2026-12-29
 
 ### Added
@@ -516,7 +528,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.1...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.2...HEAD
+[1.9.2]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.7.0...v1.8.0
