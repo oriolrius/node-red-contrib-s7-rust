@@ -42,7 +42,8 @@ The node accepts the same forms as in the table, and:
 - For an LInt beyond ±2<sup>53</sup>, send a text or a `BigInt`. A JavaScript number has already lost digits.
 
 :::caution[Leading zeros, up to version 1.9.0]
-Up to version 1.9.0, a text with a leading zero is an octal number: `"010"` writes 8. Version 1.9.1 and later write 10. Send a number, not a text, when you can: `Number("010")` is 10.
+For an **integer**, or a numeric character code for a Char, versions up to 1.9.0 read a text with a leading zero as an octal number: `"010"` writes 8. Version 1.9.1
+and later write 10. With an older version, remove the leading zeros. Do not change a large LInt to a number: it can lose digits. String and Real are not affected.
 :::
 
 ## Date and time
