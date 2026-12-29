@@ -44,8 +44,12 @@ The automatic tests use simulated PLCs, and the development uses the simulators 
 
 | Versions | Error | Do this |
 |---|---|---|
-| 1.0.0 to 1.9.0 | S7CommPlus: a *PLC subscription* of s7 watch, and s7 alarms with an S7-1500, stop without an error after about 256 notifications | Use a newer version. If you cannot, use *read cyclically* |
-| 1.0.0 to 1.9.0 | s7 write: a text with leading zeros is octal (`"010"` writes 8) | Use a newer version, or send numbers |
+| 1.1.0 to 1.9.0 | S7CommPlus: a *PLC subscription* of s7 watch, and s7 alarms with an S7-1500, stop without an error after about 256 notifications | Use 1.9.1 or later. If you cannot: use *read cyclically* in s7 watch. For s7 alarms there is no other way |
+| 1.0.0 to 1.9.0 | s7 write: a text with leading zeros for an **integer** is octal: `"010"` writes 8 | Use 1.9.1 or later, or remove the leading zeros |
+| 1.0.0 to 1.9.0 | s7 write: the same for the numeric code of a Char at an address | Use 1.9.1 or later, or write the code as `"0x08"`. Do not remove the zeros: `"8"` is the character 8, not the code 8 |
+| 1.0.0 to 1.9.0 | s7 info: the block type `"010"` of `listBlocks` and `blockInfo` is octal: OB, not DB | Write the name of the type: `"OB"`, `"DB"` |
+| 1.0.0 to 1.9.0 | s7 write without a tag: the indexes of a `Uint8Array` are taken for tags | Use 1.9.1 or later, write the tag in the node, or send a `Buffer` |
+| 1.0.0 to 1.9.0 | S7CommPlus: the log level `trace` shows data of the login | Use 1.9.1 or later. If you published such a log, change the password of the PLC |
 
 The [changelog](https://github.com/oriolrius/node-red-contrib-s7-rust/blob/main/CHANGELOG.md) has all changes.
 

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-12-29
+
 ### Added
 
 - A manual: <https://oriolrius.github.io/node-red-contrib-s7-rust/>, with the preparation of each PLC family,
@@ -26,7 +28,8 @@ All notable changes to this project are documented here. The format follows
 - `s7 write`: a `Uint8Array` (and the other typed arrays) is an array of values, also with the tag in `msg.topic`.
   Before, the node took its indexes for tags.
 - `s7 write`: a text with leading zeros is a decimal number: `"010"` writes 10. Before it was octal and wrote 8, and
-  `"08"` was an error. Use `0o`, `0x` or `0b` for another base.
+  `"08"` was an error. Use `0o`, `0x` or `0b` for another base. This is also for the numeric code of a `CHAR` at an address, and
+  for a numeric block type of `s7 info` (`listBlocks`, `blockInfo`): `"010"` was OB (8) and is now DB (10).
 - S7CommPlus: `s7 watch` in mode "PLC subscription" and `s7 alarms` (S7-1500) stopped without an error after
   about 256 notifications of the PLC, while the endpoint stayed connected: 26 seconds with changes every 100 ms.
   The PLC sends notifications up to a credit limit that the client renews. The limit goes from 250 to 0, and the
@@ -513,7 +516,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.6.0...v1.7.0
