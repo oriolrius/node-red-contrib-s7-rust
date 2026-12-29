@@ -15,8 +15,9 @@ No change in the nodes, in the Rust code or in the editor.
 - The binaries are built with cargo-zigbuild 0.25.1 (before: 0.24.1).
 - CI: `actions/setup-node` 7.2.0 and CodeQL Action 4.39.7 (corrects GHSA-r4rr-x8p7-qv2x).
 - Development dependencies: the tests use Node-RED 5.0.12 and 4.1.20, and an empty local package in place of `npm`;
-  `tar`, `parse5` and `cheerio` have security fixes. `domutils` and `css-what` still have open alerts: the HTML node of
-  Node-RED does not work with the corrected versions. The published package has no runtime dependencies.
+  `tar` and `parse5` have security fixes, and `cheerio` is newer to work with `parse5` 8. The development dependencies
+  still contain vulnerable versions of `domutils` and `css-what`, because the corrected versions break the HTML node of
+  Node-RED. The published package has no runtime dependencies.
 
 ## [1.9.1] - 2026-12-29
 
