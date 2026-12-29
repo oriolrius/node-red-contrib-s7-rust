@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-12-29
+
+No change in the behaviour of the nodes or in the editor.
+
+### Changed
+
+- The binaries are built with Rust 1.101.0 (before: 1.100.0). One line of `crates/s7napi/src/partner.rs` changed for a new
+  clippy lint; the result is the same.
+
 ## [1.9.2] - 2026-12-29
 
 No change in the nodes, in the Rust code or in the editor.
@@ -529,7 +538,8 @@ First release: the next generation of `@oriolrius/node-red-contrib-s7`.
 - CI: tests on Node-RED 4 and 5, gitleaks, GitGuardian, RustSec and npm audit, CodeQL,
   OpenSSF Scorecard, Dependabot. License LGPL-3.0-only.
 
-[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.2...HEAD
+[Unreleased]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.3...HEAD
+[1.9.3]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.2...v1.9.3
 [1.9.2]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.1...v1.9.2
 [1.9.1]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/oriolrius/node-red-contrib-s7-rust/compare/v1.8.0...v1.9.0
