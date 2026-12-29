@@ -291,7 +291,7 @@ impl Device for PartnerDev {
                 let mut v = VecDeque::new();
                 if first {
                     if let Some(bl) = self.backlog.lock().unwrap().get_mut(kind) {
-                        v.extend(bl.drain(..));
+                        v.append(bl);
                     }
                 }
                 q.insert(key.to_string(), (kind, v));
