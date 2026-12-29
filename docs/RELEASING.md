@@ -40,6 +40,21 @@ updates for the pinned GitHub Actions (the workflows pin each action to a commit
 `.github/requirements/zigbuild.txt` (cargo-zigbuild, pinned by hash: regenerate it with
 `uv pip compile --generate-hashes --python-version 3.12 .github/requirements/zigbuild.in -o .github/requirements/zigbuild.txt`).
 
+### Development dependencies
+
+The npm package has no runtime dependencies. `node-red`, `node-red-4` and their dependencies are only for the tests.
+The `overrides` in `package.json` raise the versions that have a security fix. Three of them are not obvious:
+
+- `npm` is an empty local package (`test/fixtures/no-npm`). The real `npm` contains its own copies of `tar`, `glob`
+  and other packages, and an override cannot change them. Node-RED finds no npm command and turns off the
+  installation of palettes; the tests do not use it. To install palettes, use a Node-RED outside this repository.
+- `domutils` 4 and `css-what` 8 must not be forced: `cheerio-select` 2.1.0 does not work with them, and the HTML node
+  of Node-RED then fails. Wait for a new `cheerio`.
+- `parse5` and `cheerio` go together: `parse5` 8 does not work with the older `cheerio` of Node-RED 4.
+
+After a change, run `npm ci` (it can refuse a lock file that `npm install` accepts), then the tests with both
+Node-RED versions (`S7RS_NODE_RED=node-red-4`).
+
 Rulesets: `main` takes changes only through pull requests (squash merge, one approval of a
 code owner other than the author after the last push, review threads resolved) whose required checks are green and up to date (CI, CodeQL, secrets, audit,
 dependency review); `main` and the `v*` tags cannot be deleted or force-pushed; release tags

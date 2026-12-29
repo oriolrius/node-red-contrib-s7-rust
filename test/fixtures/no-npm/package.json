@@ -1,0 +1,7 @@
+{
+  "name": "npm",
+  "version": "99.0.0",
+  "private": true,
+  "description": "Empty stand-in for the npm package that Node-RED depends on. The tests install no nodes; Node-RED finds no npm and turns off the installation of palettes.",
+  "license": "LGPL-3.0-only"
+}

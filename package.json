@@ -76,9 +76,10 @@
     "prepack": "node scripts/check-pack.js"
   },
   "devDependencies": {
-    "node-red": "^5.0.0",
-    "node-red-4": "npm:node-red@^4.1.17",
-    "node-red-node-test-helper": "^0.3.6"
+    "node-red": "^5.0.12",
+    "node-red-4": "npm:node-red@^4.1.20",
+    "node-red-node-test-helper": "^0.3.6",
+    "npm": "file:test/fixtures/no-npm"
   },
   "publishConfig": {
     "access": "public",
@@ -91,6 +92,11 @@
     "ws@7": "^7.5.14",
     "multer": "^2.5.0",
     "body-parser@1": "^1.20.9",
-    "npm": "~11.21.2"
+    "tar": "^8.2.3",
+    "@node-red/registry": {
+      "npm": ">=0.0.0"
+    },
+    "cheerio": "^1.2.0",
+    "parse5": "^8.1.1"
   }
 }
